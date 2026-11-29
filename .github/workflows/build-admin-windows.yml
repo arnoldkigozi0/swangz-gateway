@@ -1,0 +1,93 @@
+name: Admin Control Room (Windows internal test)
+# Separate package for the existing admin site. No signing, publishing or deployment.
+on:
+  pull_request:
+    paths:
+      - 'admin_windows/**'
+      - 'tests/test_admin_windows.py'
+      - '.github/workflows/build-admin-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  INNO_SETUP_VERSION: '6.4.3'
+  INNO_SETUP_SHA256: 'f3c42116542c4cc57263c5ba6c4feabfc49fe771f2f98a79d2f7628b8762723b'
+
+jobs:
+  internal-installer:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: Build and verify standalone Windows setup
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test launch and existing server authorization
+        run: python -m unittest tests.test_admin_windows -v
+      - name: Build the launcher and setup with pinned tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = "0.1.$env:GITHUB_RUN_NUMBER"
+          if ($version -notmatch '^0\.1\.\d{1,5}$') { throw 'Invalid build number' }
+          python -m pip install --require-hashes --only-binary :all: -r packaging/requirements-windows-build.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Python build tools failed' }
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --noupx --name 'Swangz Control Room' `
+            --icon admin_windows/control-room.ico --distpath dist-admin --workpath build/admin `
+            --specpath build/admin admin_windows/launcher.py
+          if ($LASTEXITCODE -ne 0) { throw 'Admin launcher build failed' }
+
+          $tag = 'is-' + $env:INNO_SETUP_VERSION.Replace('.', '_')
+          $download = Join-Path $env:RUNNER_TEMP 'inno-admin.exe'
+          $tools = Join-Path $env:RUNNER_TEMP 'InnoAdmin'
+          Invoke-WebRequest "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$env:INNO_SETUP_VERSION.exe" -OutFile $download
+          if ((Get-FileHash $download -Algorithm SHA256).Hash.ToLower() -ne $env:INNO_SETUP_SHA256) {
+            throw 'Inno Setup checksum did not match the pinned official release'
+          }
+          $installTool = Start-Process $download -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=$tools" -Wait -PassThru
+          $iscc = Join-Path $tools 'ISCC.exe'
+          if ($installTool.ExitCode -ne 0 -or !(Test-Path $iscc)) { throw 'Pinned Inno Setup did not install' }
+
+          & $iscc /Qp "/DAppVersion=$version" "/DSourceFolder=$PWD\dist-admin\Swangz Control Room" "/DOutputDir=$PWD\artifacts-admin" admin_windows/control-room.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Admin installer build failed' }
+          $name = "Swangz-Control-Room-Setup-$version-UNSIGNED.exe"
+          $exe = Join-Path "$PWD\artifacts-admin" $name
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name" | Set-Content -Encoding ascii "$exe.sha256"
+          'UNSIGNED - INTERNAL TEST ONLY' | Set-Content -Encoding ascii artifacts-admin/RELEASE-LABEL.txt
+          "ADMIN_SETUP=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "Admin installer: $name; SHA-256: $hash" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+      - name: Install, validate the real launcher and shortcut, then uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\Swangz Control Room'
+          $binary = Join-Path $app 'Swangz Control Room.exe'
+          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Swangz Control Room.lnk'
+          $profile = Join-Path $env:LOCALAPPDATA 'Swangz Control Room\Browser'
+          $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{96cfaf50-9f70-4e06-a9e2-1745391ae4a7}_is1'
+          if ((Test-Path $app) -or (Test-Path $menu) -or (Test-Path $profile)) { throw 'Unexpected pre-existing install or profile on runner' }
+
+          $setup = Start-Process $env:ADMIN_SETUP -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($setup.ExitCode -ne 0 -or !(Test-Path $binary) -or !(Test-Path $menu)) { throw 'Admin setup or Start-menu entry failed' }
+          if ((Get-ItemPropertyValue $uninstallKey -Name DisplayName) -ne 'Swangz Control Room') { throw 'Wrong uninstall identity' }
+
+          $shell = New-Object -ComObject WScript.Shell
+          $target = $shell.CreateShortcut($menu).TargetPath
+          if ($target -ne $binary) { throw 'Start menu does not target the Control Room launcher' }
+          $check = Start-Process $target -ArgumentList '--verify-install' -Wait -PassThru
+          if ($check.ExitCode -ne 0 -or (Test-Path $profile)) { throw 'Installed launcher verification failed' }
+          $uninstaller = Join-Path $app 'unins000.exe'
+          $remove = Start-Process $uninstaller -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($remove.ExitCode -ne 0 -or (Test-Path $binary) -or (Test-Path $menu) -or (Test-Path $uninstallKey)) { throw 'Admin uninstall did not remove its own files and entry' }
+          'Installed executable and Start-menu shortcut verified, then removed; no site opened or browser profile written.' | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Swangz-Control-Room-Windows-INTERNAL-TEST-UNSIGNED
+          path: artifacts-admin/
+          if-no-files-found: error
+          retention-days: 14
