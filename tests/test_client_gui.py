@@ -926,7 +926,7 @@ class WindowTests(unittest.TestCase):
         (folder / "canva.png").write_bytes(logos.write_png(64, 64, b"\x10\x20\x30\xff" * 64 * 64))
         image = app.logo_image("canva", 30)
         self.assertIsNotNone(image)
-        self.assertLessEqual(max(image.width(), image.height()), 32)
+        self.assertEqual(max(image.width(), image.height()), 30)
         self.assertIsNone(app.logo_image("midjourney", 30))
         self.assertEqual(gui.initials("Nansubuga Grace"), "NG")
         self.assertEqual(gui.initials("Canva"), "CA")
@@ -941,12 +941,70 @@ class WindowTests(unittest.TestCase):
         self.client.logos.refresh(["chatgpt", "codex"], lambda _: source)
         chat = app.logo(app.content, {"id": "chatgpt", "name": "ChatGPT"}, gui.C["panel"])
         codex = app.logo(app.content, {"id": "codex", "name": "Codex"}, gui.C["panel"])
-        self.assertIn("image", [chat.type(i) for i in chat.find_all()])
-        self.assertEqual([codex.type(i) for i in codex.find_all()], ["polygon", "line", "line"])
+        self.assertEqual([chat.type(i) for i in chat.find_all()], ["image"])
+        self.assertEqual([codex.type(i) for i in codex.find_all()], ["line", "line"])
         self.client.logos = None
         app._images.clear()
         fallback = app.logo(app.content, {"id": "chatgpt", "name": "ChatGPT"}, gui.C["panel"])
-        self.assertEqual(fallback.itemcget(fallback.find_all()[-1], "text"), "GPT")
+        self.assertEqual([fallback.type(i) for i in fallback.find_all()], ["text"])
+        self.assertEqual(fallback.itemcget(fallback.find_all()[0], "text"), "GPT")
+
+    def test_no_generic_logo_holder_on_home_tools_or_sign_ins(self):
+        from swangz_client import logos
+        app = self.make()
+        self.client.logos = logos.Logos(self.client.paths.data)
+        # An opaque provider mark is its own silhouette: no recolour, mask, or rounded backing.
+        source = logos.write_png(32, 16, b"\x19\x70\xd1\xff" * 32 * 16)
+        self.client.logos.refresh(["canva"], lambda _: source)
+        app._images.clear()  # a newly refreshed cache invalidates the earlier misses
+
+        def find_canvas(root, image):
+            for child in root.winfo_children():
+                if isinstance(child, tk.Canvas):
+                    items = child.find_all()
+                    if any(child.type(i) == "image" and child.itemcget(i, "image") == str(image) for i in items):
+                        return child
+                nested = find_canvas(child, image)
+                if nested is not None:
+                    return nested
+            return None
+
+        for page, area in (("home", 36), ("apps", gui.LOGO), ("accounts", 32)):
+            with self.subTest(page=page):
+                app.show(page)
+                app.root.update()
+                image = app.logo_image("canva", round(area * .86))
+                mark = find_canvas(app.content, image)
+                self.assertIsNotNone(mark)
+                self.assertEqual([mark.type(i) for i in mark.find_all()], ["image"])
+                self.assertEqual(mark.coords(mark.find_all()[0]), [area // 2, area // 2])
+                self.assertEqual(tuple(image.get(0, 0)), (25, 112, 209))
+                self.assertLessEqual(abs(image.width() - 2 * image.height()), 1)
+                self.assertGreaterEqual(image.width(), round(area * .81))
+
+        canva = next(r for r in self.frames(app.content) if "Canva" in texts(r) and "Sign in" in buttons(r))
+        buttons(canva)["Sign in"].invoke()
+        self.assertIn(("open", "canva"), self.client.calls)
+
+    def test_trim_preserves_asymmetric_and_detached_art_and_ignores_only_empty_edges(self):
+        from swangz_client import logos
+        app = self.make()
+        pixels = bytearray(64 * 64 * 4)
+        for y in range(11, 33):
+            for x in range(23, 43):
+                i = 4 * (y * 64 + x)
+                pixels[i:i+4] = b"\x20\x40\x60\xff"
+        # A detached pixel at a non-round coordinate is also part of the artwork.
+        i = 4 * (44 * 64 + 55)
+        pixels[i:i+4] = b"\xaa\xbb\xcc\xff"
+        original = Path(self.client.paths.data) / "mark.png"
+        original.write_bytes(logos.write_png(64, 64, pixels))
+        mark = app._trim_logo(tk.PhotoImage(master=app.root, file=str(original)))
+        self.assertEqual((mark.width(), mark.height()), (33, 34))
+        self.assertTrue(mark.transparency_get(0, 33))
+        self.assertFalse(mark.transparency_get(32, 33))
+        self.assertEqual(tuple(mark.get(32, 33)), (170, 187, 204))
+        self.assertIsNone(app._trim_logo(tk.PhotoImage(master=app.root, width=16, height=16)))
 
     def test_a_real_screenshot_can_be_taken(self):
         """Not a check of looks: it makes sure the whole window draws at its normal size without errors."""
