@@ -27,6 +27,11 @@ def command(dist, work, onedir=False):
            "--paths", str(ROOT), "--hidden-import", "swangz_client.gui", "--hidden-import", "swangz_client.cli",
            "--hidden-import", "swangz_client.chrome_install", "--hidden-import", "swangz_client.logos",
            "--distpath", str(dist), "--workpath", str(work), "--specpath", str(work)]
+    mark = ROOT / "swangz_client" / "assets" / "swangz-mark.png"
+    cmd += ["--add-data", f"{mark}{os.pathsep}swangz_client/assets"]
+    if sys.platform == "win32":
+        icon = ROOT / "packaging" / "windows" / "swangz.ico"
+        cmd += ["--icon", str(icon), "--add-data", f"{icon}{os.pathsep}swangz_client/assets"]
     if sys.platform == "darwin":
         cmd += ["--osx-bundle-identifier", "com.swangzavenue.swangz"]
         onedir = True  # a .app is already one thing; one-file inside it only slows every start
