@@ -58,6 +58,8 @@ jobs:
         run: node tests/browser/console-touch.cjs
       - name: Staff app at 390 with long names (purchase cards wrap, all creations reachable, Show on one row)
         run: node tests/browser/staff-phone.cjs
+      - name: Icon alignment in the Staff Hub and Control Room (320px through desktop)
+        run: node tests/browser/icon-alignment.cjs
       - name: Tools on the control kit (filter bar, row menus, pages, tool record)
         run: node tests/browser/tools.cjs
         env:
