@@ -1,9 +1,9 @@
 """Tool logos for the app window: the same pictures the web staff app shows (the Hub's public /icons/<tool>).
 
-Fetched once from the Hub this device signed in to (never anywhere else), checked, and kept in the app's folder as
-PNG, because Tk draws PNG and GIF only. A Windows icon (.ico) is converted here: its PNG entry when it has one,
-otherwise its bitmap is decoded and written out as PNG. Anything else (SVG, a broken file, a 404) gets no logo and
-the window draws the tool's monogram on its brand colour instead. Standard library only.
+Fetched from the Hub this device signed in to (never anywhere else), checked, and cached as PNG or static GIF.
+A Windows icon (.ico) is converted here: its PNG entry when it has one, otherwise its bitmap becomes a PNG.
+Unsupported types (SVG, JPEG, WebP), a broken file or a 404 fall back to the tool's brand-colour monogram.
+Standard library only.
 """
 
 import os
@@ -133,24 +133,68 @@ def as_png(data):
     return None
 
 
+def static_gif(data):
+    """Whether Tk can be handed this bounded, single-frame GIF. Never render remote SVG markup."""
+    if not data or not 14 <= len(data) <= MAX_BYTES or data[:6] not in (b"GIF87a", b"GIF89a"):
+        return False
+    width, height, flags = struct.unpack_from("<HHB", data, 6)
+    if not (0 < width <= MAX_SIDE and 0 < height <= MAX_SIDE):
+        return False
+
+    def blocks(pos):
+        while pos < len(data):
+            size = data[pos]
+            pos += 1
+            if not size:
+                return pos
+            pos += size
+        return len(data)
+
+    pos = 13 + (3 * (1 << ((flags & 7) + 1)) if flags & 128 else 0)
+    saw_image = False
+    while pos < len(data):
+        opcode = data[pos]
+        pos += 1
+        if opcode == 0x3B:  # trailer
+            return saw_image and pos == len(data)
+        if opcode == 0x21 and pos < len(data):  # extension identifier followed by sub-blocks
+            pos = blocks(pos + 1)
+        elif opcode == 0x2C and not saw_image and pos + 9 < len(data):
+            x, y, w, h, flags = struct.unpack_from("<HHHHB", data, pos)
+            if not (0 < w <= width - x and 0 < h <= height - y):
+                return False
+            pos += 9 + (3 * (1 << ((flags & 7) + 1)) if flags & 128 else 0)
+            if pos >= len(data) or not 2 <= data[pos] <= 8:  # LZW minimum code size
+                return False
+            pos = blocks(pos + 1)
+            saw_image = True
+        else:
+            return False
+    return False
+
+
 class Logos:
-    """The logo cache in the app's folder: <data>/logos/<tool>.png, plus a .none marker for tools without one."""
+    """The app's PNG/GIF logo cache, plus a short-lived marker for unavailable or unsupported artwork."""
 
     def __init__(self, data_dir):
         self.folder = Path(data_dir) / "logos"
 
     def path(self, tool_id):
-        """The cached PNG for `tool_id`, or None."""
+        """The cached raster for `tool_id`, or None."""
         if not TOOL_ID.fullmatch(tool_id or ""):
             return None
-        p = self.folder / f"{tool_id}.png"
-        return p if p.is_file() else None
+        for ext in ("png", "gif"):
+            p = self.folder / f"{tool_id}.{ext}"
+            if p.is_file():
+                return p
+        return None
 
     def due(self, tool_id, now=None):
         if not TOOL_ID.fullmatch(tool_id or ""):
             return False
         now = time.time() if now is None else now
-        for name, age in ((f"{tool_id}.png", FRESH_FOR), (f"{tool_id}.none", MISS_FOR)):
+        for ext, age in (("png", FRESH_FOR), ("gif", FRESH_FOR), ("none", MISS_FOR)):
+            name = f"{tool_id}.{ext}"
             try:
                 if now - (self.folder / name).stat().st_mtime < age:
                     return False
@@ -166,20 +210,23 @@ class Logos:
             if not self.due(tool_id, now):
                 continue
             try:
-                png = as_png(fetch(tool_id))
+                raw = fetch(tool_id)
+                png = as_png(raw)
+                ext, payload = ("png", png) if png else ("gif", raw) if static_gif(raw) else ("none", b"")
             except Exception:  # noqa: BLE001 — offline, refused, anything: draw the monogram
                 continue  # not marked: try again next time
             try:
                 self.folder.mkdir(parents=True, exist_ok=True)
-                target = self.folder / (f"{tool_id}.png" if png else f"{tool_id}.none")
+                target = self.folder / f"{tool_id}.{ext}"
                 tmp = target.with_suffix(".tmp")
-                tmp.write_bytes(png or b"")
+                tmp.write_bytes(payload)
                 os.replace(tmp, target)
-                if png:
-                    try:
-                        (self.folder / f"{tool_id}.none").unlink()
-                    except OSError:
-                        pass
+                if payload:
+                    for obsolete in {"png", "gif", "none"} - {ext}:
+                        try:
+                            (self.folder / f"{tool_id}.{obsolete}").unlink()
+                        except OSError:
+                            pass
                     changed += 1
             except OSError:
                 continue

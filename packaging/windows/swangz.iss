@@ -37,6 +37,7 @@ DefaultDirName={autopf}\Swangz
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=no
+SetupIconFile=swangz.ico
 UninstallDisplayIcon={app}\Swangz.exe
 UninstallDisplayName=Swangz
 OutputDir={#OutputDir}

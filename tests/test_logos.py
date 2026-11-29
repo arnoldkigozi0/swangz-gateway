@@ -1,5 +1,6 @@
-"""Tool logos for the app window (swangz_client/logos.py): what the Hub serves becomes a PNG Tk can draw, or nothing."""
+"""Tool logos for the app window (swangz_client/logos.py): the Hub raster formats that Tk can draw, or no image."""
 
+import base64
 import os
 import struct
 import tempfile
@@ -11,6 +12,9 @@ from unittest import mock
 
 from swangz_client import core, logos
 
+
+# One static transparent pixel. The frame boundary is used by the validation cases.
+GIF = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
 
 def png(w=2, h=2, rgba=b"\xff\x00\x00\xff"):
     return logos.write_png(w, h, rgba * (w * h))
@@ -54,6 +58,18 @@ class ConvertTests(unittest.TestCase):
         for data in (b"<svg xmlns='http://www.w3.org/2000/svg'></svg>", b"no logo", b"", None):
             self.assertIsNone(logos.as_png(data))
 
+    def test_a_bounded_single_frame_gif_passes_and_oversize_or_animated_gifs_do_not(self):
+        self.assertTrue(logos.static_gif(GIF))
+        img = GIF.index(b"\x2c")
+        cases = (
+            GIF[:6] + struct.pack("<H", 513) + GIF[8:],
+            GIF[:img + 5] + struct.pack("<H", 513) + GIF[img + 7:],
+            GIF[:-1] + GIF[img:],  # two image descriptors
+            GIF[:-1], GIF + b"extra", b"<svg/>",
+        )
+        for data in cases:
+            self.assertFalse(logos.static_gif(data), data)
+
     def test_an_ico_with_a_png_inside_gives_that_png(self):
         inner = png(4, 4)
         self.assertEqual(logos.as_png(ico([(4, inner)])), inner)
@@ -94,6 +110,15 @@ class CacheTests(unittest.TestCase):
         later = time.time() + logos.MISS_FOR + 60
         self.cache.refresh(["canva", "udio"], fetch, now=later)
         self.assertEqual(asked, ["canva", "udio", "udio"])  # a missing logo is asked for again after a day
+
+    def test_gif_uses_a_native_raster_cache_and_can_replace_an_old_png(self):
+        self.assertEqual(self.cache.refresh(["canva"], lambda _: png()), 1)
+        later = time.time() + logos.FRESH_FOR + 60
+        self.assertEqual(self.cache.refresh(["canva"], lambda _: GIF, now=later), 1)
+        self.assertEqual(self.cache.path("canva").suffix, ".gif")
+        self.assertEqual(self.cache.path("canva").read_bytes(), GIF)
+        self.assertFalse((self.cache.folder / "canva.png").exists())
+        self.assertFalse(self.cache.due("canva"))
 
     def test_a_failed_fetch_is_not_remembered_and_odd_ids_are_never_used(self):
         def fetch(tool):

@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+from pathlib import Path
 from tkinter import messagebox, ttk
 
 from . import __version__, core, native_apps, repair, shell
@@ -40,7 +41,7 @@ def browser_folders_stay(data):
 C = dict(bg="#0A0A0B", side="#111113", panel="#17171A", raised="#1F1F23", hover="#2B2B31", line="#2A2A2F",
          line_hi="#35353C", text="#F6F6F4", text2="#CEC6BD", muted="#B5ADA5", faint="#5E5E66", gold="#F5B32B",
          gold_hi="#FFC54D", accent="#E5C48C", on_gold="#1A1200", solid="#F2F2F2", on_solid="#0D0D0D", ok="#2FD99A",
-         bad="#FF5D52", info="#43B9F5", tile="#FFFFFF")
+         bad="#FF5D52", info="#43B9F5")
 FONT = ("Segoe UI" if os.name == "nt" else "Helvetica Neue" if sys.platform == "darwin" else "Helvetica", 11)
 
 # macOS draws tk.Button with Aqua, which ignores bg/fg: the CI screenshot of 27 Nov 2026 showed white boxes with pale,
@@ -104,11 +105,28 @@ PAGES = (("home", "Home"), ("apps", "My tools"), ("accounts", "Sign-ins"), ("wor
 MAIN_PAGES = ("home", "apps", "accounts")
 COMPUTER_PAGES = ("workspace", "automations", "usage")
 # The sidebar's "In the Hub" links: the Hub's own pages (shell.HUB_PAGES), opened in the person's usual browser.
-HUB_LINKS = (("weekly", "Weekly reports"), ("requests", "Requests"), ("devices", "My devices"))
+HUB_LINKS = (("devices", "My devices"), ("requests", "Requests"), ("weekly", "Weekly reports"))
+NAV_ICONS = {
+    "home": ((2, 7, 8, 2, 14, 7), (4, 6, 4, 14, 12, 14, 12, 6), (7, 14, 7, 10, 9, 10, 9, 14)),
+    "apps": ((2, 2, 7, 2, 7, 7, 2, 7, 2, 2), (9, 2, 14, 2, 14, 7, 9, 7, 9, 2),
+             (2, 9, 7, 9, 7, 14, 2, 14, 2, 9), (9, 9, 14, 9, 14, 14, 9, 14, 9, 9)),
+    "accounts": ((4, 4, 5, 2, 8, 2, 10, 4, 10, 7, 8, 9, 5, 9, 4, 7, 4, 4),
+                 (9, 8, 13, 12, 13, 14), (13, 12, 15, 12)),
+    "workspace": ((2, 4, 6, 4, 8, 6, 14, 6, 14, 13, 2, 13, 2, 4),),
+    "automations": ((9, 1, 3, 9, 8, 9, 7, 15, 14, 6, 9, 6, 9, 1),),
+    "usage": ((1, 8, 4, 8, 6, 3, 9, 13, 11, 8, 15, 8),),
+    "devices": ((2, 3, 14, 3, 14, 11, 2, 11, 2, 3), (8, 11, 8, 14), (5, 14, 11, 14)),
+    "requests": ((2, 3, 14, 3, 14, 13, 2, 13, 2, 3), (2, 4, 8, 9, 14, 4)),
+    "weekly": ((3, 2, 10, 2, 13, 5, 13, 14, 3, 14, 3, 2), (6, 8, 10, 8), (6, 11, 10, 11)),
+    "external": ((5, 11, 11, 5), (6, 5, 11, 5, 11, 10)),
+    "settings": ((2, 4, 14, 4), (5, 2, 5, 6), (2, 8, 14, 8), (11, 6, 11, 10), (2, 12, 14, 12), (7, 10, 7, 14)),
+}
 STATE_WORDS = {"installed": "Installed", "update": "Update ready", "available": "Not installed"}
 AGENTS = {"claude-code": "Claude Code", "codex": "Codex"}
 GAP = 14
-LOGO = 44  # the web's .logo tile; the picture inside is 70% of it
+BRAND_MARK = Path(__file__).resolve().parent / "assets" / "swangz-mark.png"
+WINDOWS_ICON = BRAND_MARK.with_name("swangz.ico")
+LOGO = 44  # reserved alignment area; it is not drawn as a tile
 
 # How a tool lets you in (the web staff app's words, portal.js HOW), and what to do on this computer.
 HOW = {
@@ -132,8 +150,6 @@ SIGNIN_GROUPS = (
     ("shared", "Company account", ("Press Sign in. If the tool asks for the company login or says it's busy, ask your "
                                    "admin for a seat of your own.",)),
 )
-# Brand colours for monograms when the Hub sent none (tokens.css data palette).
-MONO = ("#3F3027", "#1F4E79", "#5B3A8C", "#16695A", "#8C3A2B", "#2D5F2E", "#7A5A12", "#3A4A5C")
 
 
 def clock(ts):
@@ -216,6 +232,21 @@ class App:
         self.category = "All"
         self.tool_list = None
         self.root.title("Swangz AI Hub")
+        self._brand_mark = None
+        try:
+            mark = tk.PhotoImage(master=self.root, file=str(BRAND_MARK))
+            self._brand_mark = mark.subsample(2)
+            self.root.iconphoto(True, mark)
+        except (tk.TclError, OSError):
+            pass  # A missing optional visual asset must never block launch.
+        if os.name == "nt":
+            icon = WINDOWS_ICON
+            if not icon.is_file():  # running from a source checkout rather than from the bundle
+                icon = BRAND_MARK.parents[2] / "packaging" / "windows" / "swangz.ico"
+            try:
+                self.root.iconbitmap(default=str(icon))
+            except (tk.TclError, OSError):
+                pass  # the PNG titlebar icon and in-window branding are still available
         self.root.geometry("1120x740")
         self.root.minsize(780, 540)
         self.root.configure(bg=C["bg"])
@@ -271,7 +302,8 @@ class App:
         s.configure("TEntry", fieldbackground=C["raised"], foreground=C["text"], insertcolor=C["text"], bordercolor=C["line_hi"],
                     lightcolor=C["line_hi"], darkcolor=C["line_hi"], padding=6)
         s.map("TEntry", bordercolor=[("focus", C["accent"])], lightcolor=[("focus", C["accent"])], darkcolor=[("focus", C["accent"])])
-        s.configure("Vertical.TScrollbar", background=C["raised"], troughcolor=C["bg"], bordercolor=C["bg"], arrowcolor=C["muted"])
+        s.configure("Vertical.TScrollbar", background=C["raised"], troughcolor=C["bg"], bordercolor=C["bg"],
+                    lightcolor=C["line_hi"], darkcolor=C["line_hi"], arrowcolor=C["muted"])
 
     def _resized(self, event):
         """The page follows the window: tile grids are laid out for a width, so a big change redraws them (once the
@@ -478,27 +510,30 @@ class App:
         return c
 
     def logo(self, parent, tool, bg, size=LOGO, command=None):
-        """The tool's logo on a white rounded tile (the web's .logo), or its monogram on its brand colour."""
+        """Draw standalone provider art, or a legible unboxed symbol if the art is missing."""
         c = tk.Canvas(parent, width=size, height=size, bg=bg, highlightthickness=0, bd=0)
-        image = self.logo_image(tool["id"], int(size * 0.7))
-        r = max(6, size // 4)
-        fill = C["tile"] if image else (tool.get("color") or MONO[sum(map(ord, tool["id"])) % len(MONO)])
-        x0, y0, x1, y1 = 0, 0, size - 1, size - 1
-        points = (x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1, x0, y1,
-                  x0, y1 - r, x0, y0 + r, x0, y0)
-        c.create_polygon(points, smooth=True, fill=fill, outline=C["line"] if image else fill)
+        tool_id = tool["id"]
+        # Codex can inherit the same provider mark as ChatGPT. Its local terminal symbol always
+        # identifies the coding tool in every view; it is not intended as a provider logo.
+        image = None if tool_id == "codex" else self.logo_image(tool_id, round(size * .86))
         if image:
-            c.create_image(size / 2, size / 2, image=image)
+            c.create_image(size // 2, size // 2, image=image)
+        elif tool_id == "codex":
+            c.create_line(size * .19, size * .31, size * .46, size * .49, size * .19, size * .67,
+                          fill=C["info"], width=max(2, size // 14), joinstyle="round", capstyle="round")
+            c.create_line(size * .57, size * .67, size * .81, size * .67,
+                          fill=C["info"], width=max(2, size // 14), capstyle="round")
         else:
-            c.create_text(size / 2, size / 2, text=initials(tool.get("name")), fill="#FFFFFF",
-                          font=(FONT[0], max(8, size // 3), "bold"))
+            label = "GPT" if tool_id == "chatgpt" else initials(tool.get("name"))
+            c.create_text(size // 2, size // 2, text=label, fill=C["ok"] if tool_id == "chatgpt" else C["text2"],
+                          font=(FONT[0], -max(10, round(size * (.33 if len(label) > 2 else .45))), "bold"))
         if command:
             c.configure(cursor="hand2")
             c.bind("<Button-1>", lambda e: command())
         return c
 
     def logo_image(self, tool_id, side):
-        """The cached logo scaled to about `side` pixels, or None (the window then draws the monogram)."""
+        """Fit Hub art to the optical area without a border, mask, or recolour."""
         key = (tool_id, side)
         if key in self._images:
             return self._images[key]
@@ -508,18 +543,77 @@ class App:
         if path is not None:
             try:
                 full = tk.PhotoImage(master=self.root, file=str(path))
-                w, h = full.width(), full.height()
-                biggest = max(w, h, 1)
-                if biggest > side:
-                    image = full.subsample(max(1, math.ceil(biggest / side)))
-                elif biggest * 2 <= side:
-                    image = full.zoom(max(1, side // biggest))
-                else:
-                    image = full
+                source = self._trim_logo(full)
+                if source is not None:
+                    image = self._fit_logo(source, side)
             except (tk.TclError, OSError):
                 image = None
         self._images[key] = image
         return image
+
+    def _trim_logo(self, source):
+        """Remove only fully transparent outer rows/columns, leaving intrinsic art untouched."""
+        w, h = source.width(), source.height()
+        if not w or not h:
+            return None
+        transparent = source.transparency_get
+        if not any(transparent(x, y) for x, y in ((0, 0), (0, h - 1), (w - 1, 0), (w - 1, h - 1))):
+            return source  # the native opaque rectangle is part of the supplied artwork
+
+        # Trim only bounds established exactly. A scan budget keeps a near-empty oversized
+        # favicon cheap; if its edges cannot be established, preserve the original padding.
+        budget = 32768
+
+        def edge(outer, inner, column):
+            nonlocal budget
+            for a in outer:
+                for b in inner:
+                    budget -= 1
+                    if budget < 0:
+                        return None
+                    x, y = (a, b) if column else (b, a)
+                    if not transparent(x, y):
+                        return a
+            return None
+
+        left = edge(range(w), range(h), True)
+        if left is None:
+            return None if budget >= 0 else source
+        right = edge(range(w - 1, left - 1, -1), range(h), True)
+        if right is None:
+            return source
+        inner = range(left, right + 1)
+        top = edge(range(h), inner, False)
+        if top is None:
+            return source
+        bottom = edge(range(h - 1, top - 1, -1), inner, False)
+        if bottom is None:
+            return source
+        right, bottom = right + 1, bottom + 1
+        if (left, top, right, bottom) == (0, 0, w, h):
+            return source
+        cropped = tk.PhotoImage(master=self.root, width=right - left, height=bottom - top)
+        cropped.tk.call(str(cropped), "copy", str(source), "-from", left, top, right, bottom)
+        return cropped
+
+    @staticmethod
+    def _fit_logo(source, side):
+        biggest = max(source.width(), source.height())
+        if biggest == side:
+            return source
+        # Tk's integer subsample alone can undersize 64px art in a 37px slot. Pick a modest
+        # zoom/subsample pair, with one temporary image capped at 768px on its longest side.
+        # Do not magnify a tiny favicon more than twice or stretch its aspect ratio.
+        limit = min(side, biggest * 2)
+        choices = []
+        for zoom in range(1, min(16, max(1, 768 // biggest)) + 1):
+            total = biggest * zoom
+            factor = max(1, math.ceil(total / limit))
+            choices.append((math.ceil(total / factor), -zoom, factor))
+        _, neg_zoom, factor = max(choices)
+        zoom = -neg_zoom
+        fitted = source.zoom(zoom) if zoom > 1 else source
+        return fitted.subsample(factor) if factor > 1 else fitted
 
     def clear(self, frame):
         for child in frame.winfo_children():
@@ -548,11 +642,11 @@ class App:
     def _brand(self):
         side = C["side"]
         brand = tk.Frame(self.dock, bg=side)
-        brand.pack(fill="x", padx=20, pady=(22, 20))
-        mark = tk.Canvas(brand, width=30, height=30, bg=side, highlightthickness=0, bd=0)
-        mark.create_rectangle(0, 0, 29, 29, fill=C["gold"], outline=C["gold"])
-        mark.create_text(15, 15, text="S", fill=C["on_gold"], font=(FONT[0], 14, "bold"))
-        mark.pack(side="left")
+        brand.pack(fill="x", padx=18, pady=(19, 14))
+        if self._brand_mark is not None:
+            tk.Label(brand, image=self._brand_mark, bg=side, bd=0).pack(side="left")
+        else:
+            self.badge(brand, "S", bg=C["raised"]).pack(side="left")
         words = tk.Frame(brand, bg=side)
         words.pack(side="left", padx=(10, 0))
         line = tk.Frame(words, bg=side)
@@ -561,39 +655,52 @@ class App:
         tk.Label(line, text="AI Hub", bg=side, fg=C["text"], font=(FONT[0], 12, "bold")).pack(side="left")
         tk.Label(words, text="AI workstation", bg=side, fg=C["faint"], font=(FONT[0], 8), anchor="w").pack(anchor="w")
 
-    def _nav_item(self, key, name, here, count=None):
-        side = C["side"]
-        item = tk.Frame(self.dock, bg=C["raised"] if here else side)
+    def _nav_item(self, parent, key, name, here=False, count=None, external=False):
+        surface = C["raised"] if here else C["side"]
+        item = tk.Frame(parent, bg=surface)
         item.pack(fill="x", padx=12, pady=1)
-        tk.Frame(item, bg=C["accent"] if here else (C["raised"] if here else side), width=3).pack(side="left", fill="y")
-        b = make_button(item, text=name, anchor="w", command=lambda k=key: self.show(k), relief="flat", bd=0, padx=14,
-                        pady=8, font=(FONT[0], 10, "bold" if here else "normal"), bg=C["raised"] if here else side,
-                        fg=C["accent"] if here else C["text2"], activebackground=C["raised"],
-                        activeforeground=C["accent"], cursor="hand2", highlightthickness=0)
-        b.pack(side="left", fill="x", expand=True)
+        tk.Frame(item, bg=C["accent"] if here else surface, width=3).pack(side="left", fill="y")
+        command = (lambda: self.open_hub(key)) if external else (lambda: self.show(key))
+        color = C["accent"] if here else C["muted"] if external else C["text2"]
+        icon = self._nav_icon(item, key, surface, color)
+        icon.pack(side="left", padx=(8, 2))
+        icon.bind("<Button-1>", lambda e: command())
+        if external:
+            arrow = self._nav_icon(item, "external", surface, C["muted"])
+            arrow.pack(side="right", padx=(0, 8))
+            arrow.bind("<Button-1>", lambda e: command())
         if count:
             tk.Label(item, text=str(count), bg=C["gold"], fg=C["on_gold"], font=(FONT[0], 8, "bold"),
-                     padx=6).pack(side="right", padx=(0, 10))
-        self.nav[key] = b
+                     padx=6).pack(side="right", padx=(0, 8))
+        b = make_button(item, text=name, anchor="w", command=command, relief="flat", bd=0, padx=6,
+                        pady=5, font=(FONT[0], 10, "bold" if here else "normal"), bg=surface, fg=color,
+                        activebackground=C["raised"], activeforeground=C["accent"], cursor="hand2",
+                        highlightthickness=1, highlightbackground=surface, highlightcolor=C["accent"])
+        b.pack(side="left", fill="x", expand=True)
+        if not external:
+            self.nav[key] = b
         return b
+
+    def _nav_icon(self, parent, key, bg, color):
+        """Small line symbols echo the web rail without a font or external assets."""
+        c = tk.Canvas(parent, width=16, height=16, bd=0, bg=bg, highlightthickness=0, cursor="hand2")
+        for line in NAV_ICONS.get(key, ()):
+            c.create_line(*line, fill=color, width=1.4, capstyle="round", joinstyle="round")
+        return c
 
     def _sidebar(self, page):
         side = C["side"]
         names = dict(PAGES)
         todo = self.signins_left()
+        self.eyebrow(self.dock, "Workstation", bg=side).pack(fill="x", padx=22, pady=(2, 4))
         for key in MAIN_PAGES:
-            self._nav_item(key, names[key], key == page, count=todo if key == "accounts" else None)
-        self.eyebrow(self.dock, "This computer", bg=side).pack(fill="x", padx=28, pady=(18, 4))
+            self._nav_item(self.dock, key, names[key], key == page, count=todo if key == "accounts" else None)
+        self.eyebrow(self.dock, "This computer", bg=side).pack(fill="x", padx=22, pady=(12, 4))
         for key in COMPUTER_PAGES:
-            self._nav_item(key, names[key], key == page)
-        self.eyebrow(self.dock, "In the Hub", bg=side).pack(fill="x", padx=28, pady=(18, 4))
+            self._nav_item(self.dock, key, names[key], key == page)
+        self.eyebrow(self.dock, "In the web Hub", bg=side).pack(fill="x", padx=22, pady=(12, 4))
         for key, name in HUB_LINKS:
-            item = tk.Frame(self.dock, bg=side)
-            item.pack(fill="x", padx=12, pady=1)
-            tk.Frame(item, bg=side, width=3).pack(side="left", fill="y")
-            make_button(item, text=name, anchor="w", command=lambda k=key: self.open_hub(k), relief="flat", bd=0,
-                        padx=14, pady=7, font=(FONT[0], 10), bg=side, fg=C["muted"], activebackground=C["raised"],
-                        activeforeground=C["text"], cursor="hand2", highlightthickness=0).pack(side="left", fill="x", expand=True)
+            self._nav_item(self.dock, key, name, external=True)
         st = self.client.status()
         person = st.get("person") or {}
         foot = tk.Frame(self.dock, bg=side)
@@ -611,16 +718,7 @@ class App:
         holder = tk.Frame(self.dock, bg=side)
         holder.pack(side="bottom", fill="x")
         self.dock_bottom = holder
-        here = page == "settings"
-        item = tk.Frame(holder, bg=C["raised"] if here else side)
-        item.pack(fill="x", padx=12)
-        tk.Frame(item, bg=C["accent"] if here else side, width=3).pack(side="left", fill="y")
-        b = make_button(item, text=names["settings"], anchor="w", command=lambda: self.show("settings"), relief="flat",
-                        bd=0, padx=14, pady=8, font=(FONT[0], 10, "bold" if here else "normal"),
-                        bg=C["raised"] if here else side, fg=C["accent"] if here else C["text2"],
-                        activebackground=C["raised"], activeforeground=C["accent"], cursor="hand2", highlightthickness=0)
-        b.pack(side="left", fill="x", expand=True)
-        self.nav["settings"] = b
+        self._nav_item(holder, "settings", names["settings"], page == "settings")
 
     # ------------------------------------------------------------ sign in (to the Hub)
 
@@ -704,42 +802,29 @@ class App:
             self.button(f, "Reconnect this device", self.sign_out).pack(anchor="w", pady=(0, GAP))
         self.repair_panel(f)
         self.hero(f, st)
-        tiles = tk.Frame(f, bg=C["bg"])
-        tiles.pack(fill="x", pady=(0, GAP))
-        chrome = self.chrome_line()
-        device = st.get("device") or {}
-        google = self.google_signin_opened()
-        stats = [("Google Chrome", chrome[0], chrome[1], ("Set up", lambda: self.show("workspace")) if not chrome[1] else None),
-                 ("Your Google account", "Sign-in opened " + clock(google) if google else "Not signed in yet", bool(google),
-                  None if google else ("Sign-ins", lambda: self.show("accounts"))),
-                 ("Sync", f"Last synced {clock(st.get('last_sync'))}", bool(st.get("last_sync")), None),
-                 ("This device", ("Company-owned" if device.get("owner_kind") == "company" else "Personal") + " · connected",
-                  not st.get("reconnect"), None)]
-        cols = 4 if self.width() >= 860 else 2
-        tile_wrap = max(120, (self.width() - 10 * (cols - 1)) // cols - 44)
-        for i, (title, value, good, action) in enumerate(stats):
-            tile = self.card(tiles)
-            tile.grid(row=i // cols, column=i % cols, sticky="nsew", padx=(0 if i % cols == 0 else 10, 0), pady=(0, 10))
-            tiles.grid_columnconfigure(i % cols, weight=1, uniform="tiles")
-            self.label(tile, title, 9, color="muted", bold=True, bg=C["panel"]).pack(anchor="w")
-            self.label(tile, ("● " if good else "○ ") + value, 11, color="ok" if good else "gold_hi",
-                       bg=C["panel"], wrap=tile_wrap).pack(anchor="w", pady=(6, 0))
-            if action:
-                self.button(tile, action[0], action[1], bg=C["panel"], small=True).pack(anchor="w", pady=(10, 0))
-        quick = self.quick_tools(8)
-        card = self.section(f, "Quick launch", "Pinned and recent tools. Web tools open in your own Swangz Chrome." if quick else None)
+        quick = self.quick_tools(6)
+        card = self.card(f)
+        card.pack(fill="x", pady=(0, GAP))
+        toolbar = tk.Frame(card, bg=C["panel"])
+        toolbar.pack(fill="x")
+        self.label(toolbar, "Quick launch", 14, bold=True, bg=C["panel"]).pack(side="left")
+        self.link(toolbar, "All your tools  ›", lambda: self.show("apps"), bg=C["panel"]).pack(side="right")
+        if quick:
+            self.label(card, "Pinned and recent tools. Web tools open in your own Swangz Chrome.",
+                       9, color="muted", bg=C["panel"], wrap=self.w(650)).pack(anchor="w", pady=(3, 6))
         if quick:
             self.tile_grid(card, quick)
-            self.link(card, "All your tools  ›", lambda: self.show("apps"), bg=C["panel"]).pack(anchor="w", pady=(12, 0))
         else:
             self.label(card, "No tools are turned on for you yet. Ask your admin, or press Sync now.", 10, color="muted",
                        bg=C["panel"]).pack(anchor="w", pady=(2, 0))
         agents = [(k, n) for k, n in AGENTS.items() if k in st["installed"]]
         if agents:
+            tk.Frame(card, bg=C["line"], height=1).pack(fill="x", pady=(6, 0))
             r = self.row(card)
-            self.label(r, "Coding agents:", 10, color="muted", bg=C["panel"]).pack(side="left", padx=(0, 10))
+            self.label(r, "Coding agents:", 10, color="muted", bold=True, bg=C["panel"]).pack(side="left", padx=(0, 10))
             for key, label in agents:
-                self.button(r, f"Open {label}", lambda k=key: self.open_agent(k), bg=C["panel"]).pack(side="left", padx=(0, 8))
+                self.button(r, f"Open {label}", lambda k=key: self.open_agent(k), bg=C["panel"], small=True).pack(side="left", padx=(0, 8))
+        self.home_status(f, st)
         two = tk.Frame(f, bg=C["bg"])
         two.pack(fill="x")
         side_by_side = self.width() >= 640
@@ -767,6 +852,38 @@ class App:
             self.link(right, title + "  ›", lambda k=key: self.open_hub(k), bg=C["panel"]).pack(anchor="w")
         if st.get("update_available"):
             self.label(f, "A newer version of Swangz is available.", color="gold_hi").pack(anchor="w", pady=(GAP, 0))
+
+    def home_status(self, parent, st):
+        """One compact workspace status panel rather than a wall of large tiles."""
+        panel = self.card(parent)
+        panel.pack(fill="x", pady=(0, GAP))
+        bg = C["panel"]
+        self.eyebrow(panel, "Workspace status", bg=bg).pack(anchor="w", pady=(0, 10))
+        specs = tk.Frame(panel, bg=bg)
+        specs.pack(fill="x")
+        chrome = self.chrome_line()
+        device = st.get("device") or {}
+        google = self.google_signin_opened()
+        stats = (
+            ("Google Chrome", chrome[0], chrome[1], None if chrome[1] else ("Set up", "workspace")),
+            ("Your Google account", "Sign-in opened " + clock(google) if google else "Sign-in not opened",
+             bool(google), None if google else ("Sign-ins", "accounts")),
+            ("Sync", f"Last synced {clock(st.get('last_sync'))}", bool(st.get("last_sync")), None),
+            ("This device", ("Company-owned" if device.get("owner_kind") == "company" else "Personal") + " · connected",
+             not st.get("reconnect"), None),
+        )
+        cols = 4 if self.width() >= 860 else 2
+        wrap = max(120, (self.width() - 44) // cols - 20)
+        for i, (title, value, good, action) in enumerate(stats):
+            col = i % cols
+            specs.grid_columnconfigure(col, weight=1, uniform="status")
+            cell = tk.Frame(specs, bg=bg)
+            cell.grid(row=i // cols, column=col, sticky="nsew", padx=(0, 12), pady=(0, 8))
+            self.label(cell, title, 9, color="muted", bold=True, bg=bg).pack(anchor="w")
+            self.label(cell, ("● " if good else "○ ") + value, 10, color="ok" if good else "gold_hi",
+                       bg=bg, wrap=wrap).pack(anchor="w", pady=(3, 0))
+            if action:
+                self.link(cell, action[0], lambda page=action[1]: self.show(page), bg=bg).pack(anchor="w", pady=(3, 0))
 
     def hero(self, f, st):
         """The web's state-aware hero: one thing to do next, with its one action."""
@@ -800,7 +917,7 @@ class App:
             self.eyebrow(hero, "Ready", bg=bg).pack(anchor="w")
             self.label(hero, f"{len(tools)} tool{'s' if len(tools) != 1 else ''} ready for you" if tools else
                        "No tools yet", 18, bold=True, bg=bg).pack(anchor="w", pady=(2, 4))
-            self.label(hero, "Everything you open from here stays signed in, in your own Swangz Chrome." if tools else
+            self.label(hero, "Your web tools open in your own Swangz Chrome." if tools else
                        "Ask your admin for the tools you need, then press Sync now.", 10, color="text2", bg=bg).pack(anchor="w")
             r = tk.Frame(hero, bg=bg)
             r.pack(anchor="w", pady=(14, 0))
@@ -809,17 +926,17 @@ class App:
             self.link(r, "   All your tools  ›", lambda: self.show("apps"), bg=bg).pack(side="left")
 
     def tile_grid(self, parent, tools):
-        """Tool tiles in a grid: the logo, the name (the tile's button) and the category, like the web's launchpad."""
+        """Tool cards: standalone app marks beside the unchanged launch buttons and categories."""
         grid = tk.Frame(parent, bg=C["panel"])
         grid.pack(fill="x", pady=(4, 0))
-        cols = self.columns(190, 4)
+        cols = self.columns(225, 3)
         for i, t in enumerate(tools):
-            tile = tk.Frame(grid, bg=C["raised"], highlightthickness=1, highlightbackground=C["line"], padx=12, pady=12)
+            tile = tk.Frame(grid, bg=C["raised"], highlightthickness=1, highlightbackground=C["line"], padx=12, pady=8)
             tile.grid(row=i // cols, column=i % cols, sticky="nsew", padx=(0 if i % cols == 0 else 8, 0), pady=(0, 8))
             grid.grid_columnconfigure(i % cols, weight=1, uniform="quick")
             self.logo(tile, t, C["raised"], 36, command=lambda i=t["id"]: self.launch(i)).pack(side="left")
             words = tk.Frame(tile, bg=C["raised"])
-            words.pack(side="left", padx=(10, 0), fill="x", expand=True)
+            words.pack(side="left", padx=(8, 0), fill="x", expand=True)
             make_button(words, text=t["name"], command=lambda i=t["id"]: self.launch(i), anchor="w", relief="flat", bd=0,
                         padx=0, pady=0, font=(FONT[0], 10, "bold"), bg=C["raised"], fg=C["text"],
                         activebackground=C["raised"], activeforeground=C["accent"], cursor="hand2",
@@ -950,11 +1067,12 @@ class App:
         entry = ttk.Entry(bar, textvariable=self.query, width=30, font=FONT)
         entry.pack(side="left", ipady=2)
         entry.bind("<KeyRelease>", lambda e: self.draw_tool_list())
-        self.label(bar, f"{len(tools)} tool{'s' if len(tools) != 1 else ''}", 9, color="muted").pack(side="right")
+        self.tool_count = self.label(bar, "", 9, color="muted")
+        self.tool_count.pack(side="right")
         chips = tk.Frame(f, bg=C["bg"])
         chips.pack(fill="x", pady=(0, 14))
         self.chips = chips
-        cats = ["All", "Pinned"] + sorted({t.get("category") for t in tools if t.get("category")})
+        cats = ["All", "Pinned"] + sorted({t.get("category") or "Other tools" for t in tools}, key=str.casefold)
         if self.category not in cats:
             self.category = "All"
         line, used = tk.Frame(chips, bg=C["bg"]), 0
@@ -986,22 +1104,37 @@ class App:
         system, pins = native_apps.os_key(), self.pinned()
         agents = set(self.client.status()["installed"]) & set(AGENTS)
         q = self.query.get().strip().lower()
-        shown = 0
+        groups = {}
+        for tool in self.tools():
+            category = tool.get("category") or "Other tools"
+            if self.category == "Pinned" and tool["id"] not in pins:
+                continue
+            if self.category not in ("All", "Pinned") and category != self.category:
+                continue
+            if q and q not in f"{tool['name']} {category} {tool.get('description', '')}".lower():
+                continue
+            groups.setdefault(category, []).append(tool)
+        shown = sum(map(len, groups.values()))
+        self.tool_count.configure(text=f"{shown} tool{'s' if shown != 1 else ''}")
         cols = 2 if self.width() >= 880 else 1
-        for c in range(2):
-            self.tool_list.grid_columnconfigure(c, weight=1 if c < cols else 0, uniform="tools" if c < cols else "")
-        for t in self.tools():
-            if self.category == "Pinned" and t["id"] not in pins:
-                continue
-            if self.category not in ("All", "Pinned") and t.get("category") != self.category:
-                continue
-            if q and q not in f"{t['name']} {t.get('category', '')} {t.get('description', '')}".lower():
-                continue
-            card = self.app_card(self.tool_list, t, system, pins, agents, cols=cols)
-            card.grid(row=shown // cols, column=shown % cols, sticky="nsew", padx=(0 if shown % cols == 0 else 8, 0), pady=(0, 8))
-            shown += 1
+        for category in sorted(groups, key=lambda name: (name == "Other tools", name.casefold())):
+            tools = sorted(groups[category], key=lambda tool: (tool["name"].casefold(), tool["id"]))
+            section = tk.Frame(self.tool_list, bg=C["bg"])
+            section.pack(fill="x", pady=(0, GAP))
+            name = tk.Frame(section, bg=C["bg"])
+            name.pack(fill="x", pady=(0, 8))
+            self.label(name, category, 12, bold=True).pack(side="left")
+            self.badge(name, str(len(tools)), tone="muted").pack(side="left", padx=(8, 0))
+            grid = tk.Frame(section, bg=C["bg"])
+            grid.pack(fill="x")
+            for col in range(cols):
+                grid.grid_columnconfigure(col, weight=1, uniform="tools")
+            for index, tool in enumerate(tools):
+                card = self.app_card(grid, tool, system, pins, agents, cols=cols)
+                card.grid(row=index // cols, column=index % cols, sticky="nsew",
+                          padx=(0, 8 if cols > 1 and index % cols == 0 else 0), pady=(0, 8))
         if not shown:
-            self.label(self.tool_list, "No tools match. Clear the search or pick All.", color="muted").grid(row=0, column=0, sticky="w")
+            self.label(self.tool_list, "No tools match. Clear the search or pick All.", color="muted").pack(anchor="w")
 
     def app_card(self, parent, tool, system, pins, agents=(), cols=1):
         """One tool's card (the caller places it): logo, name, badges, how you sign in, what Open does here, actions."""
@@ -1011,7 +1144,7 @@ class App:
         card = self.card(parent)
         self.logo(card, tool, bg).pack(side="left", anchor="n")
         body = tk.Frame(card, bg=bg)
-        body.pack(side="left", fill="x", expand=True, padx=(16, 0))
+        body.pack(side="left", fill="x", expand=True, padx=(12, 0))
         top = tk.Frame(body, bg=bg)
         top.pack(fill="x")
         self.label(top, tool["name"], 12, bold=True, bg=bg).pack(side="left")
@@ -1090,24 +1223,25 @@ class App:
     def page_accounts(self):
         f, st = self.content, self.client.status()
         email = (st.get("person") or {}).get("email") or ""
-        self.heading(f, "Sign-ins", "Where you sign in to each AI tool the company pays for. You sign in once, on the "
-                                    "tool's own page, inside your Swangz Chrome, and it keeps you signed in. Swangz never "
-                                    "sees your passwords.")
+        self.heading(f, "Sign-ins", "Open each paid tool in your Swangz Chrome and finish signing in on its own page. "
+                                    "Swangz never sees your passwords.")
         self.repair_panel(f)
         rows = self.signin_rows()
         done = sum(1 for _, _, signed in rows if signed)
-        top = self.card(f)
+        top = self.card(f, bg=C["raised"])
         top.pack(fill="x", pady=(0, GAP))
-        bg = C["panel"]
-        self.label(top, f"{done} of {len(rows)} tools signed in" if rows else "No tools need a sign-in", 15, bold=True,
+        bg = C["raised"]
+        self.eyebrow(top, "Setup progress", bg=bg).pack(anchor="w", pady=(0, 5))
+        self.label(top, f"{done} of {len(rows)} tools signed in" if rows else "No tools need a sign-in", 16, bold=True,
                    bg=bg).pack(anchor="w")
         if rows:
             self.bar(top, done, len(rows), bg=bg, width=min(420, self.width() - 60)).pack(anchor="w", pady=(10, 6))
             self.label(top, "Swangz can't see whether you're signed in: press I'm signed in on each tool once you are.",
                        9, color="muted", bg=bg, wrap=self.w(700)).pack(anchor="w")
-        # 1. the Google account
-        card = self.section(f, "1  ·  Your Swangz Google account", "Sign in to Google once in your Swangz Chrome with the "
-                            "same Swangz account you use for the Hub. Choose it on tools that support \"Continue with Google\".")
+        bg = C["panel"]
+        self.eyebrow(f, "01  ·  Start here").pack(anchor="w", pady=(4, 7))
+        card = self.section(f, "Your Swangz Google account", "Sign in to Google once in your Swangz Chrome with the "
+                            'same Swangz account you use for the Hub. Use it on tools with “Continue with Google”.')
         if email:
             r = self.row(card)
             self.avatar(r, (st.get("person") or {}).get("name") or email, bg, 30).pack(side="left")
@@ -1122,7 +1256,8 @@ class App:
                 self.label(card, f"Google's sign-in was opened here on {when(opened)}.", 9, color="muted",
                            bg=bg).pack(anchor="w", pady=(6, 0))
         # 2. each tool, grouped by how it signs in
-        self.label(f, "2  ·  Your tools", 13, bold=True).pack(anchor="w", pady=(6, 10))
+        self.eyebrow(f, "02  ·  Finish setup").pack(anchor="w", pady=(6, 4))
+        self.label(f, "Your tools", 15, bold=True).pack(anchor="w", pady=(0, 10))
         for kind, title, steps in SIGNIN_GROUPS:
             group = [(t, signed) for t, k, signed in rows if k == kind]
             if not group:

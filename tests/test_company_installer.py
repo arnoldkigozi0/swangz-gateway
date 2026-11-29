@@ -187,6 +187,21 @@ class CompanyBuildTests(unittest.TestCase):
         self.assertNotIn("--onefile", company)
         self.assertIn("--onefile", personal)  # the per-user program is unchanged
 
+    def test_windows_program_and_both_installers_use_the_web_hub_brand(self):
+        from swangz_client import logos
+
+        with mock.patch.object(build.sys, "platform", "win32"):
+            cmd = build.command("d", "w")
+        icon = Path(cmd[cmd.index("--icon") + 1])
+        self.assertEqual(icon.name, "swangz.ico")
+        self.assertEqual(logos.png_size(logos.as_png(icon.read_bytes())), (256, 256))
+        mark, target = cmd[cmd.index("--add-data") + 1].rsplit(os.pathsep, 1)
+        self.assertEqual(target, "swangz_client/assets")
+        self.assertEqual(logos.png_size(Path(mark).read_bytes()), (64, 64))
+        self.assertIn(f"{icon}{os.pathsep}swangz_client/assets", cmd)
+        for text in (ISS, PERSONAL):
+            self.assertIn("SetupIconFile=swangz.ico", section("Setup", text))
+
     def test_company_build_has_its_own_folders_and_source_dates(self):
         seen = {}
 

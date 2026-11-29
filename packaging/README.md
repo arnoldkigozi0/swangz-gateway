@@ -192,3 +192,12 @@ and uninstall while copies run under two Windows accounts, one of them a tempora
 rights, beside a copy in another folder; the installed program's self-check. The second account's copy runs as a
 scheduled task, not from a second signed-in desktop. The runner is already an administrator, so the Windows consent
 prompt and a standard user's attempts to change the files are not exercised. Those need a physical computer.
+
+### Workstation brand artwork
+
+The native window mark and both Windows setup icons use the existing Web Hub mark from
+`gateway/static/icon.svg`. If that source changes, render it at 256px, export a transparent
+64px PNG to `swangz_client/assets/swangz-mark.png`, and export a multi-resolution
+(16, 24, 32, 48, 64, 128 and 256 pixels) ICO to `packaging/windows/swangz.ico`.
+Check in those derived assets so build runners do not need an SVG renderer. PyInstaller
+embeds the Windows icon in Swangz.exe; both Inno Setup scripts use the same ICO for setup.

@@ -609,6 +609,7 @@ class WindowTests(unittest.TestCase):
         app = self.make()
         text = " ".join(self.everything())
         self.assertIn(", Nansubuga Grace", text)  # never a guessed "first name"
+        self.assertLess(self.everything().index("Quick launch"), self.everything().index("WORKSPACE STATUS"))
         for said in ("Google Chrome", "Found on this computer", "Last synced", "Personal · connected",
                      "Quick launch", "Running now", "No Swangz Chrome window is open."):
             self.assertIn(said, text)
@@ -637,6 +638,8 @@ class WindowTests(unittest.TestCase):
         self.on("windows")
         app = self.make()
         buttons(app.dock)["My tools"].invoke()
+        app.query.set("Claude")
+        app.draw_tool_list()
         with mock.patch.object(gui.messagebox, "askyesno", return_value=False) as asked:
             buttons(app.content)["Install"].invoke()
         title, text = asked.call_args.args
@@ -758,7 +761,7 @@ class WindowTests(unittest.TestCase):
 
     def test_the_sidebar_links_to_the_hubs_own_pages_in_the_persons_browser(self):
         app = self.make()
-        self.assertIn("IN THE HUB", self.everything())
+        self.assertIn("IN THE WEB HUB", self.everything())
         with mock.patch.object(gui.shell, "open_hub") as opened:
             for name, page in (("Weekly reports", "weekly"), ("Requests", "requests"), ("My devices", "devices")):
                 buttons(app.dock)[name].invoke()
@@ -771,7 +774,8 @@ class WindowTests(unittest.TestCase):
         app = self.make()
         buttons(app.dock)["Sign-ins"].invoke()
         text = " ".join(self.everything())
-        for said in ("0 of 2 tools signed in", "Your company seat", "Company account", "grace@swangzavenue.com",
+        for said in ("SETUP PROGRESS", "01  ·  START HERE", "02  ·  FINISH SETUP",
+                     "0 of 2 tools signed in", "Your company seat", "Company account", "grace@swangzavenue.com",
                      "Press Sign in and sign in with grace@swangzavenue.com.", "Nothing to sign in to",
                      "Runs on the company's key"):
             self.assertIn(said, text)
@@ -886,6 +890,33 @@ class WindowTests(unittest.TestCase):
         app.draw_tool_list()
         self.assertIn("No tools match. Clear the search or pick All.", texts(app.tool_list))
 
+    def test_desktop_navigation_and_brand_at_minimum_window(self):
+        app = self.make()
+        app.root.geometry("780x540")
+        app.root.update()
+        self.assertIsNotNone(app._brand_mark)
+        self.assertEqual(app._brand_mark.width(), 32)
+        for label in ("Home", "Sign-ins", "Weekly reports", "Settings"):
+            with self.subTest(label=label):
+                self.assertTrue(buttons(app.dock)[label].winfo_ismapped())
+
+    def test_tool_groups_and_result_count_are_based_on_the_current_filter(self):
+        app = self.make()
+        self.client.extra_tools.append({"id": "misc", "name": "Misc tool", "kind": "site"})
+        buttons(app.dock)["My tools"].invoke()
+        sample = texts(app.tool_list)
+        self.assertEqual(app.tool_count.cget("text"), f"{len(self.client.tools())} tools")
+        self.assertLess(sample.index("Design"), sample.index("Canva"))
+        self.assertLess(sample.index("Image"), sample.index("Midjourney"))
+        self.assertLess(sample.index("Image"), sample.index("Other tools"))
+        buttons(app.chips)["Other tools"].invoke()
+        self.assertEqual(app.tool_count.cget("text"), "1 tool")
+        self.assertIn("Misc tool", texts(app.tool_list))
+        self.assertNotIn("Canva", texts(app.tool_list))
+        app.query.set("not found")
+        app.draw_tool_list()
+        self.assertEqual(app.tool_count.cget("text"), "0 tools")
+
     def test_a_cached_logo_is_drawn_and_a_missing_one_is_a_monogram(self):
         from swangz_client import logos
         app = self.make()
@@ -895,12 +926,85 @@ class WindowTests(unittest.TestCase):
         (folder / "canva.png").write_bytes(logos.write_png(64, 64, b"\x10\x20\x30\xff" * 64 * 64))
         image = app.logo_image("canva", 30)
         self.assertIsNotNone(image)
-        self.assertLessEqual(max(image.width(), image.height()), 32)
+        self.assertEqual(max(image.width(), image.height()), 30)
         self.assertIsNone(app.logo_image("midjourney", 30))
         self.assertEqual(gui.initials("Nansubuga Grace"), "NG")
         self.assertEqual(gui.initials("Canva"), "CA")
         self.assertEqual(gui.initials(""), "?")
         buttons(app.dock)["My tools"].invoke()  # draws both without error
+
+    def test_chatgpt_and_codex_stay_distinct_when_the_hub_shares_the_provider_art(self):
+        from swangz_client import logos
+        app = self.make()
+        self.client.logos = logos.Logos(self.client.paths.data)
+        source = logos.write_png(32, 32, b"\x10\x20\x30\xff" * 32 * 32)
+        self.client.logos.refresh(["chatgpt", "codex"], lambda _: source)
+        chat = app.logo(app.content, {"id": "chatgpt", "name": "ChatGPT"}, gui.C["panel"])
+        codex = app.logo(app.content, {"id": "codex", "name": "Codex"}, gui.C["panel"])
+        self.assertEqual([chat.type(i) for i in chat.find_all()], ["image"])
+        self.assertEqual([codex.type(i) for i in codex.find_all()], ["line", "line"])
+        self.client.logos = None
+        app._images.clear()
+        fallback = app.logo(app.content, {"id": "chatgpt", "name": "ChatGPT"}, gui.C["panel"])
+        self.assertEqual([fallback.type(i) for i in fallback.find_all()], ["text"])
+        self.assertEqual(fallback.itemcget(fallback.find_all()[0], "text"), "GPT")
+
+    def test_no_generic_logo_holder_on_home_tools_or_sign_ins(self):
+        from swangz_client import logos
+        app = self.make()
+        self.client.logos = logos.Logos(self.client.paths.data)
+        # An opaque provider mark is its own silhouette: no recolour, mask, or rounded backing.
+        source = logos.write_png(32, 16, b"\x19\x70\xd1\xff" * 32 * 16)
+        self.client.logos.refresh(["canva"], lambda _: source)
+        app._images.clear()  # a newly refreshed cache invalidates the earlier misses
+
+        def find_canvas(root, image):
+            for child in root.winfo_children():
+                if isinstance(child, tk.Canvas):
+                    items = child.find_all()
+                    if any(child.type(i) == "image" and child.itemcget(i, "image") == str(image) for i in items):
+                        return child
+                nested = find_canvas(child, image)
+                if nested is not None:
+                    return nested
+            return None
+
+        for page, area in (("home", 36), ("apps", gui.LOGO), ("accounts", 32)):
+            with self.subTest(page=page):
+                app.show(page)
+                app.root.update()
+                image = app.logo_image("canva", round(area * .86))
+                mark = find_canvas(app.content, image)
+                self.assertIsNotNone(mark)
+                self.assertEqual([mark.type(i) for i in mark.find_all()], ["image"])
+                self.assertEqual(mark.coords(mark.find_all()[0]), [area // 2, area // 2])
+                self.assertEqual(tuple(image.get(0, 0)), (25, 112, 209))
+                self.assertLessEqual(abs(image.width() - 2 * image.height()), 1)
+                self.assertGreaterEqual(image.width(), round(area * .81))
+
+        canva = next(r for r in self.frames(app.content) if "Canva" in texts(r) and "Sign in" in buttons(r))
+        buttons(canva)["Sign in"].invoke()
+        self.assertIn(("open", "canva"), self.client.calls)
+
+    def test_trim_preserves_asymmetric_and_detached_art_and_ignores_only_empty_edges(self):
+        from swangz_client import logos
+        app = self.make()
+        pixels = bytearray(64 * 64 * 4)
+        for y in range(11, 33):
+            for x in range(23, 43):
+                i = 4 * (y * 64 + x)
+                pixels[i:i+4] = b"\x20\x40\x60\xff"
+        # A detached pixel at a non-round coordinate is also part of the artwork.
+        i = 4 * (44 * 64 + 55)
+        pixels[i:i+4] = b"\xaa\xbb\xcc\xff"
+        original = Path(self.client.paths.data) / "mark.png"
+        original.write_bytes(logos.write_png(64, 64, pixels))
+        mark = app._trim_logo(tk.PhotoImage(master=app.root, file=str(original)))
+        self.assertEqual((mark.width(), mark.height()), (33, 34))
+        self.assertTrue(mark.transparency_get(0, 33))
+        self.assertFalse(mark.transparency_get(32, 33))
+        self.assertEqual(tuple(mark.get(32, 33)), (170, 187, 204))
+        self.assertIsNone(app._trim_logo(tk.PhotoImage(master=app.root, width=16, height=16)))
 
     def test_a_real_screenshot_can_be_taken(self):
         """Not a check of looks: it makes sure the whole window draws at its normal size without errors."""
