@@ -321,11 +321,10 @@ class StaffToolRowPhoneTests(unittest.TestCase):
     """Staff shell (13 Nov): on phones a tool row's status sits on its own line, so no "·" hangs at a line end."""
     css = (STATIC / "exact-staff.css").read_text(encoding="utf-8")
 
-    def test_phone_rows_stack_status_and_hide_the_dot(self):
-        block = self.css.split("so a wrap never leaves")[1].split("\n}\n")[0]
-        self.assertIn("@media (max-width: 640px)", block)
-        self.assertRegex(block, r"\.staff-exact \.tool-row \.tr-sub \{[^}]*flex-direction: column")
-        self.assertRegex(block, r"\.staff-exact \.tool-row \.tr-sub > \.dot \{[^}]*display: none")
+    def test_phone_rows_stack_status_without_a_decorative_separator(self):
+        self.assertRegex(self.css, r"@media \(max-width: 640px\) \{\s*\.staff-exact \.tool-row \.tr-sub \{[^}]*flex-direction: column")
+        row = (STATIC / "portal.js").read_text(encoding="utf-8").split("function toolRow(t) {")[1].split("function tile(t)")[0]
+        self.assertNotIn('class: "dot"', row)
 
 
 class StaffVisibleTouchTests(unittest.TestCase):
@@ -348,4 +347,5 @@ class StaffVisibleTouchTests(unittest.TestCase):
 
     def test_phone_bar_items_are_44_tall(self):
         bar = (STATIC / "exact-staff-bar.css").read_text(encoding="utf-8")
-        self.assertIn("width: 44px; height: 44px; border-radius: 10px;", bar)
+        self.assertIn("--stb-cell: 44px;", bar)
+        self.assertIn("width: var(--stb-cell); height: var(--stb-cell); border-radius: 10px;", bar)
