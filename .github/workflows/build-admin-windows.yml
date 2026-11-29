@@ -14,8 +14,23 @@ env:
   INNO_SETUP_SHA256: 'f3c42116542c4cc57263c5ba6c4feabfc49fe771f2f98a79d2f7628b8762723b'
 
 jobs:
+  console-authority:
+    name: Verify existing Control Room authorization
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test console roles against an isolated Hub fixture
+        run: python -m unittest tests.test_admin_windows.ConsoleAuthorityTests -v
+
   internal-installer:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: console-authority
     name: Build and verify standalone Windows setup
     runs-on: windows-latest
     timeout-minutes: 25
@@ -26,8 +41,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Test launch and existing server authorization
-        run: python -m unittest tests.test_admin_windows -v
+      # The Hub fixture uses the OS's IANA time zones; the Windows launcher does not.
+      - name: Test the Windows launcher and installer identity
+        run: python -m unittest tests.test_admin_windows.LauncherTests -v
       - name: Build the launcher and setup with pinned tools
         shell: pwsh
         run: |
