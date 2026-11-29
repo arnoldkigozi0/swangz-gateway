@@ -52,9 +52,11 @@ jobs:
           if ($version -notmatch '^0\.1\.\d{1,5}$') { throw 'Invalid build number' }
           python -m pip install --require-hashes --only-binary :all: -r packaging/requirements-windows-build.txt
           if ($LASTEXITCODE -ne 0) { throw 'Pinned Python build tools failed' }
+          $icon = (Resolve-Path 'admin_windows/control-room.ico').Path
+          $entry = (Resolve-Path 'admin_windows/launcher.py').Path
           python -m PyInstaller --noconfirm --clean --onedir --windowed --noupx --name 'Swangz Control Room' `
-            --icon admin_windows/control-room.ico --distpath dist-admin --workpath build/admin `
-            --specpath build/admin admin_windows/launcher.py
+            --icon $icon --distpath "$PWD\dist-admin" --workpath "$PWD\build\admin" `
+            --specpath "$PWD\build\admin" $entry
           if ($LASTEXITCODE -ne 0) { throw 'Admin launcher build failed' }
 
           $tag = 'is-' + $env:INNO_SETUP_VERSION.Replace('.', '_')
