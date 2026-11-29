@@ -41,7 +41,7 @@ def browser_folders_stay(data):
 C = dict(bg="#0A0A0B", side="#111113", panel="#17171A", raised="#1F1F23", hover="#2B2B31", line="#2A2A2F",
          line_hi="#35353C", text="#F6F6F4", text2="#CEC6BD", muted="#B5ADA5", faint="#5E5E66", gold="#F5B32B",
          gold_hi="#FFC54D", accent="#E5C48C", on_gold="#1A1200", solid="#F2F2F2", on_solid="#0D0D0D", ok="#2FD99A",
-         bad="#FF5D52", info="#43B9F5", tile="#FFFFFF")
+         bad="#FF5D52", info="#43B9F5")
 FONT = ("Segoe UI" if os.name == "nt" else "Helvetica Neue" if sys.platform == "darwin" else "Helvetica", 11)
 
 # macOS draws tk.Button with Aqua, which ignores bg/fg: the CI screenshot of 27 Nov 2026 showed white boxes with pale,
@@ -126,7 +126,7 @@ AGENTS = {"claude-code": "Claude Code", "codex": "Codex"}
 GAP = 14
 BRAND_MARK = Path(__file__).resolve().parent / "assets" / "swangz-mark.png"
 WINDOWS_ICON = BRAND_MARK.with_name("swangz.ico")
-LOGO = 44  # the web's .logo tile; the picture inside is 70% of it
+LOGO = 44  # reserved alignment area; it is not drawn as a tile
 
 # How a tool lets you in (the web staff app's words, portal.js HOW), and what to do on this computer.
 HOW = {
@@ -150,8 +150,6 @@ SIGNIN_GROUPS = (
     ("shared", "Company account", ("Press Sign in. If the tool asks for the company login or says it's busy, ask your "
                                    "admin for a seat of your own.",)),
 )
-# Brand colours for monograms when the Hub sent none (tokens.css data palette).
-MONO = ("#3F3027", "#1F4E79", "#5B3A8C", "#16695A", "#8C3A2B", "#2D5F2E", "#7A5A12", "#3A4A5C")
 
 
 def clock(ts):
@@ -512,36 +510,30 @@ class App:
         return c
 
     def logo(self, parent, tool, bg, size=LOGO, command=None):
-        """The tool's logo on a white rounded tile (the web's .logo), or its monogram on its brand colour."""
+        """Draw standalone provider art, or a legible unboxed symbol if the art is missing."""
         c = tk.Canvas(parent, width=size, height=size, bg=bg, highlightthickness=0, bd=0)
         tool_id = tool["id"]
         # Codex can inherit the same provider mark as ChatGPT. Its local terminal symbol always
         # identifies the coding tool in every view; it is not intended as a provider logo.
-        image = None if tool_id == "codex" else self.logo_image(tool_id, int(size * 0.7))
-        r = max(6, size // 4)
-        fallback = {"codex": "#28558D", "chatgpt": "#176758"}.get(tool_id)
-        fill = C["tile"] if image else (fallback or tool.get("color") or MONO[sum(map(ord, tool_id)) % len(MONO)])
-        x0, y0, x1, y1 = 0, 0, size - 1, size - 1
-        points = (x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1, x0, y1,
-                  x0, y1 - r, x0, y0 + r, x0, y0)
-        c.create_polygon(points, smooth=True, fill=fill, outline=C["line"] if image else fill)
+        image = None if tool_id == "codex" else self.logo_image(tool_id, round(size * .86))
         if image:
-            c.create_image(size / 2, size / 2, image=image)
+            c.create_image(size // 2, size // 2, image=image)
         elif tool_id == "codex":
-            c.create_line(size * .28, size * .32, size * .47, size * .49, size * .28, size * .66,
-                          fill="#FFFFFF", width=max(2, size // 15), joinstyle="round")
-            c.create_line(size * .54, size * .66, size * .74, size * .66, fill="#FFFFFF", width=max(2, size // 15))
+            c.create_line(size * .19, size * .31, size * .46, size * .49, size * .19, size * .67,
+                          fill=C["info"], width=max(2, size // 14), joinstyle="round", capstyle="round")
+            c.create_line(size * .57, size * .67, size * .81, size * .67,
+                          fill=C["info"], width=max(2, size // 14), capstyle="round")
         else:
             label = "GPT" if tool_id == "chatgpt" else initials(tool.get("name"))
-            c.create_text(size / 2, size / 2, text=label, fill="#FFFFFF",
-                          font=(FONT[0], max(8, size // (4 if len(label) > 2 else 3)), "bold"))
+            c.create_text(size // 2, size // 2, text=label, fill=C["ok"] if tool_id == "chatgpt" else C["text2"],
+                          font=(FONT[0], -max(10, round(size * (.33 if len(label) > 2 else .45))), "bold"))
         if command:
             c.configure(cursor="hand2")
             c.bind("<Button-1>", lambda e: command())
         return c
 
     def logo_image(self, tool_id, side):
-        """The cached logo scaled to about `side` pixels, or None (the window then draws the monogram)."""
+        """Fit Hub art to the optical area without a border, mask, or recolour."""
         key = (tool_id, side)
         if key in self._images:
             return self._images[key]
@@ -551,18 +543,77 @@ class App:
         if path is not None:
             try:
                 full = tk.PhotoImage(master=self.root, file=str(path))
-                w, h = full.width(), full.height()
-                biggest = max(w, h, 1)
-                if biggest > side:
-                    image = full.subsample(max(1, math.ceil(biggest / side)))
-                elif biggest * 2 <= side:
-                    image = full.zoom(max(1, side // biggest))
-                else:
-                    image = full
+                source = self._trim_logo(full)
+                if source is not None:
+                    image = self._fit_logo(source, side)
             except (tk.TclError, OSError):
                 image = None
         self._images[key] = image
         return image
+
+    def _trim_logo(self, source):
+        """Remove only fully transparent outer rows/columns, leaving intrinsic art untouched."""
+        w, h = source.width(), source.height()
+        if not w or not h:
+            return None
+        transparent = source.transparency_get
+        if not any(transparent(x, y) for x, y in ((0, 0), (0, h - 1), (w - 1, 0), (w - 1, h - 1))):
+            return source  # the native opaque rectangle is part of the supplied artwork
+
+        # Trim only bounds established exactly. A scan budget keeps a near-empty oversized
+        # favicon cheap; if its edges cannot be established, preserve the original padding.
+        budget = 32768
+
+        def edge(outer, inner, column):
+            nonlocal budget
+            for a in outer:
+                for b in inner:
+                    budget -= 1
+                    if budget < 0:
+                        return None
+                    x, y = (a, b) if column else (b, a)
+                    if not transparent(x, y):
+                        return a
+            return None
+
+        left = edge(range(w), range(h), True)
+        if left is None:
+            return None if budget >= 0 else source
+        right = edge(range(w - 1, left - 1, -1), range(h), True)
+        if right is None:
+            return source
+        inner = range(left, right + 1)
+        top = edge(range(h), inner, False)
+        if top is None:
+            return source
+        bottom = edge(range(h - 1, top - 1, -1), inner, False)
+        if bottom is None:
+            return source
+        right, bottom = right + 1, bottom + 1
+        if (left, top, right, bottom) == (0, 0, w, h):
+            return source
+        cropped = tk.PhotoImage(master=self.root, width=right - left, height=bottom - top)
+        cropped.tk.call(str(cropped), "copy", str(source), "-from", left, top, right, bottom)
+        return cropped
+
+    @staticmethod
+    def _fit_logo(source, side):
+        biggest = max(source.width(), source.height())
+        if biggest == side:
+            return source
+        # Tk's integer subsample alone can undersize 64px art in a 37px slot. Pick a modest
+        # zoom/subsample pair, with one temporary image capped at 768px on its longest side.
+        # Do not magnify a tiny favicon more than twice or stretch its aspect ratio.
+        limit = min(side, biggest * 2)
+        choices = []
+        for zoom in range(1, min(16, max(1, 768 // biggest)) + 1):
+            total = biggest * zoom
+            factor = max(1, math.ceil(total / limit))
+            choices.append((math.ceil(total / factor), -zoom, factor))
+        _, neg_zoom, factor = max(choices)
+        zoom = -neg_zoom
+        fitted = source.zoom(zoom) if zoom > 1 else source
+        return fitted.subsample(factor) if factor > 1 else fitted
 
     def clear(self, frame):
         for child in frame.winfo_children():
@@ -875,7 +926,7 @@ class App:
             self.link(r, "   All your tools  ›", lambda: self.show("apps"), bg=bg).pack(side="left")
 
     def tile_grid(self, parent, tools):
-        """Tool tiles in a grid: the logo, the name (the tile's button) and the category, like the web's launchpad."""
+        """Tool cards: standalone app marks beside the unchanged launch buttons and categories."""
         grid = tk.Frame(parent, bg=C["panel"])
         grid.pack(fill="x", pady=(4, 0))
         cols = self.columns(225, 3)
@@ -885,7 +936,7 @@ class App:
             grid.grid_columnconfigure(i % cols, weight=1, uniform="quick")
             self.logo(tile, t, C["raised"], 36, command=lambda i=t["id"]: self.launch(i)).pack(side="left")
             words = tk.Frame(tile, bg=C["raised"])
-            words.pack(side="left", padx=(10, 0), fill="x", expand=True)
+            words.pack(side="left", padx=(8, 0), fill="x", expand=True)
             make_button(words, text=t["name"], command=lambda i=t["id"]: self.launch(i), anchor="w", relief="flat", bd=0,
                         padx=0, pady=0, font=(FONT[0], 10, "bold"), bg=C["raised"], fg=C["text"],
                         activebackground=C["raised"], activeforeground=C["accent"], cursor="hand2",
@@ -1093,7 +1144,7 @@ class App:
         card = self.card(parent)
         self.logo(card, tool, bg).pack(side="left", anchor="n")
         body = tk.Frame(card, bg=bg)
-        body.pack(side="left", fill="x", expand=True, padx=(16, 0))
+        body.pack(side="left", fill="x", expand=True, padx=(12, 0))
         top = tk.Frame(body, bg=bg)
         top.pack(fill="x")
         self.label(top, tool["name"], 12, bold=True, bg=bg).pack(side="left")
