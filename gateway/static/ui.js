@@ -297,7 +297,11 @@
   function logo(t, size) {
     const cls = "logo" + (size ? " " + size : "");
     const mono = () => {
-      const box = el("span", { class: cls + " mono", "aria-hidden": "true" }, initials(t.name || t.tool));
+      // Keep adjacent tools recognisable even when the Hub has no provider artwork.
+      const id = t.id || t.tool;
+      const mark = id === "chatgpt" ? "GPT" : id === "codex" ? ">_" : id === "canva" ? "CA"
+        : id === "claude" ? "CL" : initials(t.name || t.tool);
+      const box = el("span", { class: cls + " mono", "aria-hidden": "true" }, mark);
       const c = logoTint(t.color);
       box.style.background = `linear-gradient(140deg, ${c}, color-mix(in srgb, ${c} 55%, #0A0A0B))`;
       return box;

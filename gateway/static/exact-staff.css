@@ -73,7 +73,7 @@ html[data-theme="light"] .staff-exact {
 .staff-exact .staff-workspace > svg { margin-left: auto; width: 10px; height: 10px; flex: none; }
 .staff-exact .staff-crumb { color: var(--staff-tx); font: 500 11px/38px var(--font); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .staff-exact .staff-search { display: flex; align-items: center; gap: 9px; padding: 0 7px 0 14px; text-align: left; cursor: pointer; color: var(--staff-muted); }
-.staff-exact .staff-search svg { width: 13px; height: 13px; }
+.staff-exact .staff-search svg { width: 13px; height: 13px; flex: none; }
 .staff-exact .staff-search kbd { margin-left: auto; font: 500 9px/1 var(--font); border-radius: var(--radius-chip); padding: 4px 7px; background: rgba(128,110,95,.18); }
 .staff-exact .staff-tools { display: grid; grid-template-columns: 83px 76px 38px 36px; align-items: center; gap: 16px; margin-right: -20px; justify-self: end; }
 /* The New pill is the console's amber (BRIEF 10.7 accent) in both themes, so the two apps' top bars read as one system. */
@@ -97,7 +97,7 @@ html[data-theme="light"] .staff-exact {
 .staff-exact .staff-pop :is(button,a) { min-height: 44px; font-size: 12px; color: var(--staff-tx); }
 .staff-exact .staff-pop .who { overflow-wrap: anywhere; }
 .staff-exact .staff-pop .who div:last-child { color: var(--staff-muted); }
-.staff-exact .staff-pop :is(button,a) svg { color: inherit; }
+.staff-exact .staff-pop :is(button,a) svg { color: inherit; flex: none; }
 .staff-exact :is(a,button,input):focus-visible { outline: 2px solid var(--staff-tx); outline-offset: 3px; }
 .staff-exact .shell { max-width: none; padding-inline: 0; margin-inline: 0; }
 .staff-exact .section-head { margin-top: 0; margin-bottom: 18px; }
@@ -252,11 +252,18 @@ html[data-theme="light"] .staff-exact { background: none; --staff-scrim: linear-
 }
 /* A wrapped status breaks between words, never inside one ("Report require/d" on phones). */
 .staff-exact .tool-row .tr-sub .u-status { overflow-wrap: normal; word-break: normal; }
-/* On phones a tool row's status goes on its own line under the category, so a wrap never leaves the "·" hanging
-   at the end of the first line ("Coding ·" / "Ready"). */
+/* On phones a tool row's status goes on its own line under the category. */
 @media (max-width: 640px) {
   .staff-exact .tool-row .tr-sub { flex-direction: column; align-items: flex-start; gap: 2px; }
-  .staff-exact .tool-row .tr-sub > .dot { display: none; }
+}
+@media (max-width: 430px) {
+  /* A long report action must not squeeze the title beside its logo. Keep the action
+     aligned to the tool text on a second row, with its full existing tap target. */
+  .staff-exact .tool-row--report { display: grid; grid-template-columns: 30px minmax(0,1fr); column-gap: 11px; row-gap: 4px; }
+  .staff-exact .tool-row--report .tr-main { grid-column: 1 / -1; }
+  .staff-exact .tool-row--report .tr-act { grid-column: 2; }
+  .staff-exact .tool-row--report .tr-act .btn { padding-inline-start: 0; }
+  .staff-exact .hub-reminder { flex-direction: column; gap: 10px; }
 }
 
 /* BRIEF §10.8, bars A (Evening) and B (Daylight): the staff view tabs are one full-pill glass bar with a raised

@@ -606,9 +606,9 @@
   // one line per tool the person doesn't have: what it is, where it stands, and the one thing to do
   function toolRow(t) {
     const act = tileActions(t).map((b) => { if (b.classList.contains("btn")) { b.classList.add("btn--quiet"); if (b.textContent === "Request access") b.textContent = "Request"; } return b; });
-    return el("li", { class: "tool-row s-" + t.state },
+    return el("li", { class: "tool-row s-" + t.state + (t.report_gate ? " tool-row--report" : "") },
       el("button", { class: "tr-main", type: "button", onclick: () => details(t), "aria-label": `${t.name} — details` },
-        SUI.logo(t, "sm"), el("span", { class: "tr-text" }, el("strong", null, t.name), el("span", { class: "tr-sub" }, t.category, el("span", { class: "dot", "aria-hidden": "true" }),
+        SUI.logo(t, "sm"), el("span", { class: "tr-text" }, el("strong", null, t.name), el("span", { class: "tr-sub" }, t.category,
           t.state === "locked" && !t.pending ? SUI.status("none", "Not on the plan", { plain: true }) : tileStatus(t)))),
       act.length ? el("div", { class: "tr-act" }, act) : null);
   }

@@ -209,8 +209,8 @@ html { scroll-padding-top: 80px; }
 /* a tool's logo, or its monogram on its brand colour */
 .logo { width: 44px; height: 44px; flex: none; border-radius: 12px; display: grid; place-items: center; overflow: hidden;
   background: #FFFFFF; border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
-.logo img { width: 70%; height: 70%; object-fit: contain; }
-.logo.mono { border: 0; color: #FFFFFF; font-weight: 750; font-stretch: 108%; font-size: 15px; letter-spacing: .01em; }
+.logo img { display: block; width: 70%; height: 70%; object-fit: contain; }
+.logo.mono { border: 0; color: #FFFFFF; font-weight: 750; font-stretch: 108%; font-size: 15px; line-height: 1; letter-spacing: .01em; }
 .logo.xs { width: 22px; height: 22px; border-radius: 6px; font-size: 9px; }
 .logo.sm { width: 30px; height: 30px; border-radius: 8px; font-size: 11px; }
 .logo.lg { width: 56px; height: 56px; border-radius: 15px; font-size: 18px; }

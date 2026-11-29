@@ -5,20 +5,24 @@
 .staff-tabbar { display: none; }
 @media (max-width: 700px) {
   .staff-tabbar {
-    --h: 52px; --stb-bg: #F4F0EC; --stb-rim: rgba(255,255,255,.60); --stb-tx: #2E2A27; --stb-on: rgba(60,50,44,.10);
+    --h: 52px; --stb-gap: 10px; --stb-edge: 8px; --stb-cell: 44px; --stb-inset: 6px;
+    --stb-bg: #F4F0EC; --stb-rim: rgba(255,255,255,.60); --stb-tx: #2E2A27; --stb-on: rgba(60,50,44,.10);
     position: fixed; left: 0; right: 0; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: var(--z-nav);
-    display: flex; justify-content: center; align-items: center; gap: 10px; pointer-events: none;
+    display: flex; justify-content: center; align-items: center; gap: var(--stb-gap); pointer-events: none;
     font-family: "Helvetica Neue", Arial, sans-serif;
   }
   html.staff-poppins .staff-tabbar { font-family: "Swangz Staff Poppins", "Helvetica Neue", Arial, sans-serif; }
   html.staff-hold .staff-tabbar { visibility: hidden; }
   html[data-theme="light"] .staff-tabbar { --stb-rim: rgba(82,60,44,.28); }
   .stb-bar, .stb-round { pointer-events: auto; background: var(--stb-bg); border: 1px solid var(--stb-rim); color: var(--stb-tx); box-shadow: 0 10px 28px -12px rgba(0,0,0,.55); }
-  .stb-bar { position: relative; display: flex; align-items: center; justify-content: space-between; width: calc(var(--h) * 5); height: var(--h); padding: 0 5px; border-radius: 16px; touch-action: none; }
-  .stb-bar a { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 44px; height: 44px; border-radius: 10px; color: var(--stb-tx); text-decoration: none; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .stb-bar { position: relative; display: flex; align-items: center; justify-content: space-between; flex: none; width: min(calc(var(--h) * 5), calc(100% - var(--h) - var(--stb-gap) - 2 * var(--stb-edge)));
+    height: var(--h); padding: 0 calc(var(--stb-inset) - 1px); border-radius: 16px; touch-action: none; }
+  .stb-bar a { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: var(--stb-cell); height: var(--stb-cell); border-radius: 10px; color: var(--stb-tx); text-decoration: none; font-size: 12px; font-weight: 600; white-space: nowrap; }
   .stb-bar a span { display: none; }
-  .stb-bar a.on { width: calc(var(--h) * 2); background: var(--stb-on); }
-  .stb-bar a.on span { display: inline; }
+  /* Keep the icon targets and a safe edge before giving the active label any spare width. */
+  .stb-bar a.on { width: clamp(var(--stb-cell), calc(100vw - var(--h) - var(--stb-gap) - 2 * var(--stb-edge) - 3 * var(--stb-cell) - 2 * var(--stb-inset)), calc(var(--h) * 2));
+    min-width: 0; padding-inline: 6px; background: var(--stb-on); }
+  .stb-bar a.on span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .stb-bar svg, .stb-round svg { width: 19px; height: 19px; flex: none; }
   .stb-bar a { -webkit-user-drag: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   /* Probe S5 (13 Nov): the items stay 42px tall inside the 52px bar; an invisible layer makes the pressed area 44px. */
@@ -26,7 +30,7 @@
   .stb-bar a::before { content: ""; position: absolute; top: 50%; left: 0; right: 0; height: 44px; transform: translateY(-50%); }
   .stb-bar a.on svg { fill: currentColor; }
   .stb-bar a.on[data-ic="search"] svg { fill: none; stroke-width: 2.6; } /* a filled magnifier is a blob */
-  .stb-round { position: relative; display: grid; place-items: center; width: var(--h); height: var(--h); border-radius: 16px; }
+  .stb-round { position: relative; display: grid; place-items: center; flex: none; width: var(--h); height: var(--h); border-radius: 16px; }
   .stb-round.on { background: #F2EEEC; outline: 2px solid var(--stb-tx); outline-offset: -4px; }
   .stb-badge { position: absolute; top: -2px; right: -2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #B51E33; color: #fff; font-family: inherit; font-weight: 700; font-size: 9px; line-height: 16px; text-align: center; }
   .staff-tabbar a:focus-visible { outline: 2px solid #B4530F; outline-offset: 2px; }
@@ -35,6 +39,7 @@
     backdrop-filter: blur(2px) brightness(.9); -webkit-backdrop-filter: blur(2px) brightness(.9); box-shadow: 0 6px 18px rgba(0,0,0,.25); }
   /* Room under the bar so the last content and the footer are never covered. */
   .staff-exact { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+  @media (max-width: 349px) { .stb-bar a.on { gap: 4px; padding-inline: 3px; } }
   @media (prefers-reduced-transparency: reduce) { .stb-lens { backdrop-filter: none; -webkit-backdrop-filter: none; } }
   @media print { .staff-tabbar { display: none; } }
 }
