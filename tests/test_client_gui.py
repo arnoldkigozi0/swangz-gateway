@@ -609,6 +609,7 @@ class WindowTests(unittest.TestCase):
         app = self.make()
         text = " ".join(self.everything())
         self.assertIn(", Nansubuga Grace", text)  # never a guessed "first name"
+        self.assertLess(self.everything().index("Quick launch"), self.everything().index("WORKSPACE STATUS"))
         for said in ("Google Chrome", "Found on this computer", "Last synced", "Personal · connected",
                      "Quick launch", "Running now", "No Swangz Chrome window is open."):
             self.assertIn(said, text)
@@ -637,6 +638,8 @@ class WindowTests(unittest.TestCase):
         self.on("windows")
         app = self.make()
         buttons(app.dock)["My tools"].invoke()
+        app.query.set("Claude")
+        app.draw_tool_list()
         with mock.patch.object(gui.messagebox, "askyesno", return_value=False) as asked:
             buttons(app.content)["Install"].invoke()
         title, text = asked.call_args.args
@@ -758,7 +761,7 @@ class WindowTests(unittest.TestCase):
 
     def test_the_sidebar_links_to_the_hubs_own_pages_in_the_persons_browser(self):
         app = self.make()
-        self.assertIn("IN THE HUB", self.everything())
+        self.assertIn("IN THE WEB HUB", self.everything())
         with mock.patch.object(gui.shell, "open_hub") as opened:
             for name, page in (("Weekly reports", "weekly"), ("Requests", "requests"), ("My devices", "devices")):
                 buttons(app.dock)[name].invoke()
@@ -771,7 +774,8 @@ class WindowTests(unittest.TestCase):
         app = self.make()
         buttons(app.dock)["Sign-ins"].invoke()
         text = " ".join(self.everything())
-        for said in ("0 of 2 tools signed in", "Your company seat", "Company account", "grace@swangzavenue.com",
+        for said in ("SETUP PROGRESS", "01  ·  START HERE", "02  ·  FINISH SETUP",
+                     "0 of 2 tools signed in", "Your company seat", "Company account", "grace@swangzavenue.com",
                      "Press Sign in and sign in with grace@swangzavenue.com.", "Nothing to sign in to",
                      "Runs on the company's key"):
             self.assertIn(said, text)
@@ -886,6 +890,33 @@ class WindowTests(unittest.TestCase):
         app.draw_tool_list()
         self.assertIn("No tools match. Clear the search or pick All.", texts(app.tool_list))
 
+    def test_desktop_navigation_and_brand_at_minimum_window(self):
+        app = self.make()
+        app.root.geometry("780x540")
+        app.root.update()
+        self.assertIsNotNone(app._brand_mark)
+        self.assertEqual(app._brand_mark.width(), 32)
+        for label in ("Home", "Sign-ins", "Weekly reports", "Settings"):
+            with self.subTest(label=label):
+                self.assertTrue(buttons(app.dock)[label].winfo_ismapped())
+
+    def test_tool_groups_and_result_count_are_based_on_the_current_filter(self):
+        app = self.make()
+        self.client.extra_tools.append({"id": "misc", "name": "Misc tool", "kind": "site"})
+        buttons(app.dock)["My tools"].invoke()
+        sample = texts(app.tool_list)
+        self.assertEqual(app.tool_count.cget("text"), f"{len(self.client.tools())} tools")
+        self.assertLess(sample.index("Design"), sample.index("Canva"))
+        self.assertLess(sample.index("Image"), sample.index("Midjourney"))
+        self.assertLess(sample.index("Image"), sample.index("Other tools"))
+        buttons(app.chips)["Other tools"].invoke()
+        self.assertEqual(app.tool_count.cget("text"), "1 tool")
+        self.assertIn("Misc tool", texts(app.tool_list))
+        self.assertNotIn("Canva", texts(app.tool_list))
+        app.query.set("not found")
+        app.draw_tool_list()
+        self.assertEqual(app.tool_count.cget("text"), "0 tools")
+
     def test_a_cached_logo_is_drawn_and_a_missing_one_is_a_monogram(self):
         from swangz_client import logos
         app = self.make()
@@ -901,6 +932,21 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(gui.initials("Canva"), "CA")
         self.assertEqual(gui.initials(""), "?")
         buttons(app.dock)["My tools"].invoke()  # draws both without error
+
+    def test_chatgpt_and_codex_stay_distinct_when_the_hub_shares_the_provider_art(self):
+        from swangz_client import logos
+        app = self.make()
+        self.client.logos = logos.Logos(self.client.paths.data)
+        source = logos.write_png(32, 32, b"\x10\x20\x30\xff" * 32 * 32)
+        self.client.logos.refresh(["chatgpt", "codex"], lambda _: source)
+        chat = app.logo(app.content, {"id": "chatgpt", "name": "ChatGPT"}, gui.C["panel"])
+        codex = app.logo(app.content, {"id": "codex", "name": "Codex"}, gui.C["panel"])
+        self.assertIn("image", [chat.type(i) for i in chat.find_all()])
+        self.assertEqual([codex.type(i) for i in codex.find_all()], ["polygon", "line", "line"])
+        self.client.logos = None
+        app._images.clear()
+        fallback = app.logo(app.content, {"id": "chatgpt", "name": "ChatGPT"}, gui.C["panel"])
+        self.assertEqual(fallback.itemcget(fallback.find_all()[-1], "text"), "GPT")
 
     def test_a_real_screenshot_can_be_taken(self):
         """Not a check of looks: it makes sure the whole window draws at its normal size without errors."""
