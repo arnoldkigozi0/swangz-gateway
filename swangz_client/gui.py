@@ -224,6 +224,7 @@ class App:
         self.pending = set()  # tool ids with an install running from this window
         self.chrome_seen = None  # the last publisher check: {"ok", "path", "why"} or None while not checked
         self._chrome_checked_at = 0.0
+        self._workspace_job = ""  # serialize this window's launch, sync and disconnect operations
         self._apps_checked_at = 0.0
         self._images = {}  # (tool id, size) -> PhotoImage, kept so Tk doesn't drop them
         self._page_width = 0
@@ -625,7 +626,7 @@ class App:
         self.page = page
         if self.refusal and self.refusal[0] != page:
             self.refusal = None
-        self.say("")
+        self.say(self._workspace_job)
         self.clear(self.dock)
         self.clear(self.content)
         self.tool_list = None
@@ -837,14 +838,10 @@ class App:
         right.grid(row=0 if side_by_side else 1, column=1 if side_by_side else 0, sticky="nsew",
                    pady=0 if side_by_side else (GAP, 0))
         self.label(left, "Running now", 13, bold=True, bg=C["panel"]).pack(anchor="w")
-        launcher = getattr(self.client, "launcher", None)
-        window = bool(launcher is not None and launcher.running())
-        self.label(left, "Your Swangz Chrome window is open." if window else "No Swangz Chrome window is open.", 10,
-                   bg=C["panel"], wrap=half).pack(anchor="w", pady=(6, 0))
-        if self.opened:
-            names = ", ".join(dict.fromkeys(n for _, n, _ in reversed(self.opened)))
-            self.label(left, f"Opened from Swangz since it started: {names}", 10, color="muted", bg=C["panel"],
-                       wrap=half).pack(anchor="w", pady=(4, 0))
+        self._home_window = self.label(left, "", 10, bg=C["panel"], wrap=half)
+        self._home_window.pack(anchor="w", pady=(6, 0))
+        self._home_recent = self.label(left, "", 10, color="muted", bg=C["panel"], wrap=half)
+        self._update_home_activity()
         self.label(right, "In the Hub", 13, bold=True, bg=C["panel"]).pack(anchor="w")
         self.label(right, "These open in your usual browser.", 9, color="muted", bg=C["panel"]).pack(anchor="w", pady=(2, 6))
         for key, title in (("weekly", "Weekly reports"), ("requests", "Access requests"), ("devices", "My devices"),
@@ -852,6 +849,17 @@ class App:
             self.link(right, title + "  ›", lambda k=key: self.open_hub(k), bg=C["panel"]).pack(anchor="w")
         if st.get("update_available"):
             self.label(f, "A newer version of Swangz is available.", color="gold_hi").pack(anchor="w", pady=(GAP, 0))
+
+    def _update_home_activity(self):
+        """Update only the running/recent text, preserving focus and scroll position after a tool handoff."""
+        launcher = getattr(self.client, "launcher", None)
+        window = bool(launcher is not None and launcher.running())
+        self._home_window.configure(text="Your Swangz Chrome window is open." if window else
+                                    "No Swangz Chrome window is open.")
+        if self.opened:
+            names = ", ".join(dict.fromkeys(n for _, n, _ in reversed(self.opened)))
+            self._home_recent.configure(text=f"Opened from Swangz since it started: {names}")
+            self._home_recent.pack(anchor="w", pady=(4, 0))
 
     def home_status(self, parent, st):
         """One compact workspace status panel rather than a wall of large tiles."""
@@ -866,8 +874,8 @@ class App:
         google = self.google_signin_opened()
         stats = (
             ("Google Chrome", chrome[0], chrome[1], None if chrome[1] else ("Set up", "workspace")),
-            ("Your Google account", "Sign-in opened " + clock(google) if google else "Sign-in not opened",
-             bool(google), None if google else ("Sign-ins", "accounts")),
+            ("Your Google account", "Google page opened · sign-in not verified" if google else "Sign-in not opened",
+             False, ("Sign-ins", "accounts")),
             ("Sync", f"Last synced {clock(st.get('last_sync'))}", bool(st.get("last_sync")), None),
             ("This device", ("Company-owned" if device.get("owner_kind") == "company" else "Personal") + " · connected",
              not st.get("reconnect"), None),
@@ -907,8 +915,9 @@ class App:
         elif need and done < len(need):
             self.eyebrow(hero, "Step 2 of 2", bg=bg).pack(anchor="w")
             self.label(hero, "Sign in to your paid tools", 18, bold=True, bg=bg).pack(anchor="w", pady=(2, 4))
-            self.label(hero, f"{done} of {len(need)} tools signed in. Sign in once on each tool's own page in your Swangz "
-                             "Chrome; it keeps you signed in.", 10, color="text2", bg=bg, wrap=self.w(700)).pack(anchor="w")
+            self.label(hero, f"{done} of {len(need)} tools marked signed in. Finish any Google or tool sign-ins in your "
+                             "Swangz Chrome, then mark them in Sign-ins. Swangz can't verify them.", 10,
+                       color="text2", bg=bg, wrap=self.w(700)).pack(anchor="w")
             self.bar(hero, done, len(need), bg=bg).pack(anchor="w", pady=(10, 0))
             self.button(hero, "Go to Sign-ins", lambda: self.show("accounts"), primary=True, bg=bg).pack(anchor="w", pady=(14, 0))
         else:
@@ -1232,7 +1241,7 @@ class App:
         top.pack(fill="x", pady=(0, GAP))
         bg = C["raised"]
         self.eyebrow(top, "Setup progress", bg=bg).pack(anchor="w", pady=(0, 5))
-        self.label(top, f"{done} of {len(rows)} tools signed in" if rows else "No tools need a sign-in", 16, bold=True,
+        self.label(top, f"{done} of {len(rows)} tools marked signed in" if rows else "No tools need a sign-in", 16, bold=True,
                    bg=bg).pack(anchor="w")
         if rows:
             self.bar(top, done, len(rows), bg=bg, width=min(420, self.width() - 60)).pack(anchor="w", pady=(10, 6))
@@ -1253,8 +1262,8 @@ class App:
             self.button(card, "Choose another Google account", lambda: self.sign_in_google(choose_account=True),
                         bg=bg, small=True).pack(anchor="w", pady=(6, 0))
             if opened:
-                self.label(card, f"Google's sign-in was opened here on {when(opened)}.", 9, color="muted",
-                           bg=bg).pack(anchor="w", pady=(6, 0))
+                self.label(card, f"Google's sign-in was opened here on {when(opened)}. Finish on Google's page; "
+                                 "Swangz can't verify this sign-in.", 9, color="muted", bg=bg, wrap=self.w(700)).pack(anchor="w", pady=(6, 0))
         # 2. each tool, grouped by how it signs in
         self.eyebrow(f, "02  ·  Finish setup").pack(anchor="w", pady=(6, 4))
         self.label(f, "Your tools", 15, bold=True).pack(anchor="w", pady=(0, 10))
@@ -1359,8 +1368,8 @@ class App:
                         bg=C["panel"], small=True).pack(anchor="w", pady=(6, 0))
             self.link(card, "All sign-ins  ›", lambda: self.show("accounts"), bg=C["panel"]).pack(anchor="w", pady=(6, 0))
             if done:
-                self.label(card, f"Google's sign-in was opened here on {clock(done)}.", 9, color="muted",
-                           bg=C["panel"]).pack(anchor="w", pady=(6, 0))
+                self.label(card, f"Google's sign-in was opened here on {clock(done)}. Finish on Google's page; "
+                                 "Swangz can't verify this sign-in.", 9, color="muted", bg=C["panel"], wrap=self.w(700)).pack(anchor="w", pady=(6, 0))
         card = self.section(f, "Your profile folder", "Provider and Google sign-ins you make in Swangz Chrome are kept here, "
                                                       "only for you. Swangz never copies or uploads them.")
         self.label(card, str(profiles_folder(self.client.paths.data)), 10, bg=C["panel"], wrap=self.w(640)).pack(anchor="w")
@@ -1540,11 +1549,30 @@ class App:
 
     # ------------------------------------------------------------ actions
 
+    def _workspace_busy(self, quiet=False):
+        if not self._workspace_job:
+            return False
+        if not quiet:
+            self.say(self._workspace_job)
+        return True
+
+    def _run_workspace_job(self, message, task, finished, *, quiet=False):
+        """Keep the window usable while preserving the order of local workspace changes."""
+        if self._workspace_busy(quiet):
+            return
+        self._workspace_job = message
+        if not quiet:
+            self.say(message)
+
+        def done(ok, value):
+            self._workspace_job = ""
+            finished(ok, value)
+
+        self.work(task, done)
+
     def sync_now(self, quiet=False):
         if not self.client.signed_in():
             return
-        if not quiet:
-            self.say("Syncing…")
 
         def done(ok, value):
             if not ok:
@@ -1555,7 +1583,7 @@ class App:
             self.say(f"Synced at {clock(time.time())}." if not bad else f"Synced, but {bad[0][0]} needs attention: {bad[0][1]}", bad=bool(bad))
             self.fetch_logos()
 
-        self.work(self.client.sync, done)
+        self._run_workspace_job("Syncing…", self.client.sync, done, quiet=quiet)
 
     def fetch_logos(self):
         """After a sync: fetch the logos that are due (off the window's thread), then redraw once if any changed."""
@@ -1658,28 +1686,39 @@ class App:
 
         self.work(look, done)
 
+    def _workspace_refusal(self, exc, tool_id, name, message):
+        fix = repair.explain(exc)
+        if fix is None:
+            self.refusal = None
+            return self.failed(exc)
+        if self.page not in ("home", "apps", "accounts", "workspace"):
+            self.refusal = None
+            return self.say(f"{message} {fix.title}. Try opening it again to see repair steps.", bad=True)
+        self.refusal = (self.page, tool_id, name, fix)
+        self.show(self.page)
+        self.say(message, bad=True)
+
     def open_app(self, tool_id, check_first=False):
-        """Open in the Swangz Chrome window, or say why not and what to do. Never anywhere else. `check_first` (Try
-        again) asks the Hub for the current list and workspace state before opening."""
-        try:
+        """Open only in Swangz Chrome. Try again first asks the Hub for current access."""
+        name = next((a["name"] for a in self.client.apps() if a["id"] == tool_id), tool_id)
+
+        def launch():
             if check_first:
                 self.client.refresh()
             self.client.open_app(tool_id)
-        except Exception as exc:  # noqa: BLE001
-            fix = repair.explain(exc)
-            if fix is None:
+
+        def done(ok, value):
+            if not ok:
+                return self._workspace_refusal(value, tool_id, name, f"{name} wasn't opened.")
+            self.opened.append((time.time(), name, "web"))
+            if self.refusal:
                 self.refusal = None
-                return self.failed(exc)
-            name = next((a["name"] for a in self.client.apps() if a["id"] == tool_id), "This tool")
-            self.refusal = (self.page, tool_id, name, fix)
-            self.show(self.page)
-            return self.say(f"{name} wasn't opened.", bad=True)
-        name = next((a["name"] for a in self.client.apps() if a["id"] == tool_id), tool_id)
-        self.opened.append((time.time(), name, "web"))
-        if self.refusal:
-            self.refusal = None
-            self.show(self.page)
-        self.say("Opened in your Swangz Chrome.")
+                self.show(self.page)
+            elif self.page == "home":
+                self._update_home_activity()
+            self.say("Opened in your Swangz Chrome.")
+
+        self._run_workspace_job(f"Opening {name} in Swangz Chrome…", launch, done)
 
     def google_signin_opened(self):
         reader = getattr(self.client, "google_signin_opened", None)
@@ -1687,28 +1726,26 @@ class App:
 
     def sign_in_google(self, check_first=False, *, choose_account=False):
         """Open Google sign-in in Swangz Chrome, optionally syncing first after a refusal."""
-        try:
+        def launch():
             if check_first:
                 self.client.refresh()
             if choose_account:
                 self.client.sign_in_google(choose_account=True)
             else:
                 self.client.sign_in_google()
-        except Exception as exc:  # noqa: BLE001
-            fix = repair.explain(exc)
-            if fix is None:
-                self.refusal = None
-                return self.failed(exc)
-            target = _CHOOSE_GOOGLE if choose_account else None
-            self.refusal = (self.page, target, "Google sign-in", fix)
+
+        def done(ok, value):
+            if not ok:
+                target = _CHOOSE_GOOGLE if choose_account else None
+                return self._workspace_refusal(value, target, "Google sign-in", "Google's sign-in wasn't opened.")
+            self.refusal = None
             self.show(self.page)
-            return self.say("Google's sign-in wasn't opened.", bad=True)
-        self.refusal = None
-        self.show(self.page)
-        if choose_account:
-            self.say("Choose an approved Google account on Google's page in Swangz Chrome.")
-        else:
-            self.say("Google's sign-in is open in your Swangz Chrome. Sign in there with your Swangz account.")
+            if choose_account:
+                self.say("Choose an approved Google account on Google's page in Swangz Chrome.")
+            else:
+                self.say("Google's sign-in is open in your Swangz Chrome. Sign in there with your Swangz account.")
+
+        self._run_workspace_job("Opening Google sign-in in Swangz Chrome…", launch, done)
 
     def repair_panel(self, parent):
         """Why the last Open was refused, what to do about it, and the buttons that help."""
@@ -1764,20 +1801,29 @@ class App:
             self.say(f"Couldn't change that: {exc}", bad=True)
 
     def sign_out(self):
+        if self._workspace_busy():
+            return
         if not messagebox.askyesno("Sign out", "Sign out and disconnect this device?\n\nThe coding agents and packages Swangz "
                                                 "installed will be taken off, and the device disconnected.\n\n"
                                                 + browser_folders_stay(self.client.paths.data)):
             return
-        self.work(self.client.logout, lambda ok, value: (setattr(self, "error", ""), self.show("signin")) if ok else self.failed(value))
+        def done(ok, value):
+            if not ok:
+                return self.failed(value)
+            self.error = ""
+            self.show("signin")
+
+        self._run_workspace_job("Signing out…", self.client.logout, done)
 
     def remove_account(self):
+        if self._workspace_busy():
+            return
         if not messagebox.askyesno(REMOVE, f"{REMOVE}?\n\nThis signs you out, takes off the coding agents and packages "
                                            "Swangz installed, deletes the browser sign-ins (provider and Google) saved by "
                                            "Swangz on this computer, and stops Swangz starting when you sign in. The app "
                                            "itself stays installed."):
             return
-        self.say("Removing…")
-        self.work(self.client.cleanup, self._removed)
+        self._run_workspace_job("Removing…", self.client.cleanup, self._removed)
 
     def _removed(self, ok, value):
         if not ok:
