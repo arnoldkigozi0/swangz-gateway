@@ -12,6 +12,10 @@ except ImportError:
 class ChromeRepairHandlers(unittest.TestCase):
     def test_google_retry_resyncs_and_reopens_only_google(self):
         app = Mock()
+        app._workspace_job = ""
+        app._workspace_busy.return_value = False
+        app.work.side_effect = lambda run, done: done(True, run())
+        app._run_workspace_job.side_effect = lambda *args: gui.App._run_workspace_job(app, *args)
         app.sign_in_google.side_effect = lambda **kw: gui.App.sign_in_google(app, **kw)
         with patch.object(gui.shell, "open_url") as outside:
             gui.App.repair_action(app, gui.repair.RETRY, None)
