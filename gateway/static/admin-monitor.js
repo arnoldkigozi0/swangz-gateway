@@ -523,6 +523,15 @@
       el("div", { class: "body tight" }, summary), box);
   }
 
+  function aiRequestEmpty(st) {
+    const opens = new URLSearchParams({ tab: "opens", range: st.range.preset });
+    if (st.range.preset === "custom") { opens.set("from", st.range.from); opens.set("to", st.range.to); }
+    if (st.person) opens.set("person", st.person);
+    return SUI.stateBox({ icon: "search", title: "No AI requests match this view",
+      text: "Only requests sent through the Swangz gateway appear here. Opening a tool or chatting directly on its website is not an AI request here. Try a wider time range or fewer filters.",
+      action: el("a", { class: "btn small", href: "#/activity?" + opens.toString() }, "See tools opened") });
+  }
+
   /* Every API call through the gateway: the typed prompt, what the agent did, the reply, tokens, cost. */
   async function aiTab(params, exportLink) {
     const list = await people();
@@ -559,7 +568,7 @@
       p.set("limit", "60");
       const data = await api("GET", "/requests?" + p.toString());
       if (reset) listBox.replaceChildren();
-      if (reset && !data.items.length) listBox.append(el("li", { class: "plain" }, SUI.stateBox({ icon: "search", title: "Nothing matches", text: "Try a wider time range or fewer filters." })));
+      if (reset && !data.items.length) listBox.append(el("li", { class: "plain" }, aiRequestEmpty(st)));
       data.items.forEach((r) => listBox.append(A.eventItem(A.reqEvent(r))));
       if (data.items.length) minId = Math.min(...data.items.map((r) => r.id));
       more.hidden = !data.more;

@@ -5,6 +5,7 @@
 
 import os
 from pathlib import Path
+import threading
 import time
 import unittest
 from types import SimpleNamespace
@@ -324,6 +325,72 @@ class WindowTests(unittest.TestCase):
         app.root.update()
         self.assertIn(("google",), self.client.calls)
         self.assertNotIn("Sign in to Google once", " ".join(self.everything()))  # asked once, then it stays on Workspace
+
+    def test_google_handoff_is_not_shown_as_a_verified_signin(self):
+        app = self.make()
+        app.sign_in_google()
+        self.assertIn("Google page opened · sign-in not verified", " ".join(self.everything()))
+        buttons(app.dock)["Sign-ins"].invoke()
+        self.assertIn("Swangz can't verify this sign-in.", " ".join(self.everything()))
+
+    def test_home_shows_the_launch_in_recent_activity_without_waiting_for_sync(self):
+        app = self.make()
+        buttons(app.content)["Canva"].invoke()
+        self.assertIn("Opened from Swangz since it started: Canva", self.everything())
+        self.assertEqual(app.statusbar.cget("text"), "Opened in your Swangz Chrome.")
+
+    def test_browser_open_leaves_the_window_responsive_and_serializes_workspace_actions(self):
+        app = self.make()
+        app.inline = False
+        entered, release, completed = threading.Event(), threading.Event(), threading.Event()
+        gui_thread = threading.get_ident()
+        worker_threads = []
+        request = self.client.open_app
+
+        def slow_open(tool_id):
+            worker_threads.append(threading.get_ident())
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("The test did not release its simulated Chrome request.")
+            return request(tool_id)
+
+        self.addCleanup(release.set)
+        with mock.patch.object(self.client, "open_app", side_effect=slow_open) as opening, \
+                mock.patch.object(self.client, "sync") as sync, \
+                mock.patch.object(gui.messagebox, "askyesno") as consent, \
+                mock.patch.object(app, "say", wraps=app.say) as say:
+            app.open_app("canva")
+            try:
+                self.assertTrue(entered.wait(1))
+                self.assertNotEqual(worker_threads, [gui_thread])
+                self.assertIn("Opening Canva", app.statusbar.cget("text"))
+                app.open_app("canva")
+                app.sign_in_google()
+                app.sync_now(quiet=True)
+                app.sign_out()
+                app.remove_account()
+                opening.assert_called_once_with("canva")
+                sync.assert_not_called()
+                consent.assert_not_called()
+                self.assertNotIn(("google",), self.client.calls)
+                # Process real Tk input and navigation before releasing the launch.
+                app.root.after(0, lambda: (buttons(app.dock)["Sign-ins"].invoke(), completed.set()))
+                app.root.update()
+                self.assertTrue(completed.is_set())
+                self.assertEqual(app.page, "accounts")
+                self.assertIn("Opening Canva", app.statusbar.cget("text"))
+                self.assertFalse(app.opened)
+            finally:
+                release.set()
+            deadline = time.monotonic() + 2
+            while not app.opened and time.monotonic() < deadline:
+                app.pump()  # inline test setup did not register the production queue timer
+                app.root.update()
+                time.sleep(0.01)
+            self.assertEqual(app.page, "accounts")
+            self.assertEqual(app.statusbar.cget("text"), "Opened in your Swangz Chrome.")
+            self.assertEqual(len(app.opened), 1)
+            say.assert_called_with("Opened in your Swangz Chrome.")
 
     def test_workspace_shows_the_account_and_signs_in_again(self):
         app = self.make()
@@ -775,7 +842,7 @@ class WindowTests(unittest.TestCase):
         buttons(app.dock)["Sign-ins"].invoke()
         text = " ".join(self.everything())
         for said in ("SETUP PROGRESS", "01  ·  START HERE", "02  ·  FINISH SETUP",
-                     "0 of 2 tools signed in", "Your company seat", "Company account", "grace@swangzavenue.com",
+                     "0 of 2 tools marked signed in", "Your company seat", "Company account", "grace@swangzavenue.com",
                      "Press Sign in and sign in with grace@swangzavenue.com.", "Nothing to sign in to",
                      "Runs on the company's key"):
             self.assertIn(said, text)
@@ -835,14 +902,14 @@ class WindowTests(unittest.TestCase):
         self.assertIn("2", texts(app.dock))  # the sidebar's count
         canva = next(r for r in self.frames(app.content) if "Canva" in texts(r) and "I'm signed in" in buttons(r))
         buttons(canva)["I'm signed in"].invoke()
-        self.assertIn("1 of 2 tools signed in", " ".join(self.everything()))
+        self.assertIn("1 of 2 tools marked signed in", " ".join(self.everything()))
         self.assertIn("● Signed in", self.everything())
         again = gui.App(self.client, inline=True)
         self.addCleanup(again.root.destroy)
         self.assertEqual(set(again.signed_marks()), {"canva"})
         self.assertEqual(again.signins_left(), 1)
         buttons(app.content)["Undo"].invoke()
-        self.assertIn("0 of 2 tools signed in", " ".join(self.everything()))
+        self.assertIn("0 of 2 tools marked signed in", " ".join(self.everything()))
 
     def frames(self, widget):
         out = []
@@ -859,7 +926,7 @@ class WindowTests(unittest.TestCase):
         app.show("home")
         text = " ".join(self.everything())
         self.assertIn("Sign in to your paid tools", text)
-        self.assertIn("0 of 2 tools signed in", text)
+        self.assertIn("0 of 2 tools marked signed in", text)
         buttons(app.content)["Go to Sign-ins"].invoke()
         self.assertEqual(app.page, "accounts")
         app.mark_signed("canva")

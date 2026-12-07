@@ -208,3 +208,60 @@ for (const [label, fail] of [["offline", { status: 0, message: "Swangz AI Hub ca
     assert.equal(t.store.get("swangz-studio-purpose"), "marketing");
   });
 }
+
+// Exercise the portal's own desktop setup presenter with stand-in storage/DOM.
+function desktopStep(me, store = new Map(), denied = false) {
+  const src = read("portal.js");
+  const start = src.indexOf("  const DESKTOP_PILOT =");
+  const end = src.indexOf("  // ------------------------------------------------------------------ Home", start);
+  assert.ok(start > 0 && end > start);
+  const focused = [];
+  let renders = 0;
+  const sandbox = {
+    S: { me }, el: (tag, props, ...children) => ({ tag, props: props || {}, children }),
+    icon: (name) => ({ name }), pageHome: () => renders++,
+    localStorage: {
+      getItem: (key) => { if (denied) throw Error("denied"); return store.get(key); },
+      setItem: (key, value) => { if (denied) throw Error("denied"); store.set(key, value); },
+    },
+    document: { querySelector: (sel) => ({ focus: () => focused.push(sel) }) },
+  };
+  vm.runInNewContext(src.slice(start, end) + "\nthis.step = showDesktopStep; this.downloads = desktopDownloads;", sandbox);
+  return { ...sandbox, focused, renders: () => renders };
+}
+const descendants = (node) => [node, ...(node?.children || []).flatMap(descendants)];
+
+test("first desktop step offers exactly the Windows staff EXE, Apple Silicon DMG and checksum manifest", () => {
+  const ui = desktopStep({ active: true });
+  assert.equal(ui.step(), true);
+  const card = ui.downloads(true);
+  const links = descendants(card).filter(n => n?.tag === "a");
+  assert.deepEqual(Array.from(links, n => new URL(n.props.href).pathname.split("/").pop()),
+    ["Swangz-Setup-0.1.240-UNSIGNED.exe", "Swangz-0.1.285-RC-UNSIGNED-macos-arm64.dmg", "SHA256SUMS"]);
+  assert.ok(links.every(n => new URL(n.props.href).hostname === "github.com" && n.props.referrerpolicy === "no-referrer"));
+  assert.ok(descendants(card).some(n => typeof n === "string" && n.includes("Apple Silicon only")));
+  assert.ok(descendants(card).includes("Unsigned pilot builds. "));
+});
+
+test("continue stays on the web, restores meaningful focus, and remembers no identity", () => {
+  for (const denied of [false, true]) {
+    const store = new Map();
+    const ui = desktopStep({ active: true }, store, denied);
+    descendants(ui.downloads(true)).find(n => n?.tag === "button").props.onclick();
+    assert.equal(ui.renders(), 1);
+    assert.deepEqual(ui.focused, [".home-hero h1"]);
+    assert.equal(ui.step(), false);
+    assert.deepEqual([...store.values()], denied ? [] : ["1"]);
+    if (!denied) assert.equal(desktopStep({ active: true }, store).step(), false);
+    assert.equal(descendants(ui.downloads()).filter(n => n?.tag === "a").length, 3);
+    assert.equal(descendants(ui.downloads()).filter(n => n?.tag === "button").length, 0);
+  }
+});
+
+test("setup is not presented to signed-out or paused staff and Devices remains accessible to active staff", () => {
+  for (const me of [null, { active: false, paused: true }, { active: false, paused_view: true }]) {
+    assert.equal(desktopStep(me).step(), false);
+  }
+  assert.match(read("portal.js"), /frame\("Home", \[showDesktopStep\(\).*desktopDownloads\(true\).*hero/);
+  assert.match(read("portal.js"), /me\.active \? desktopDownloads\(\) : null, views\.node/);
+});

@@ -134,6 +134,18 @@ Pick a quiet time: the gateway restarts, which cuts any AI request in flight.
 
    Any other result: stop, send Chief the output (never `.env`), and decide whether to roll back.
 
+   For this Google-enabled production site, repeat the signed-out release gate from a separate machine
+   with the full reviewed Git SHA:
+
+   ```bash
+   python3 deploy/release-smoke.py https://hub.ictconnect.org --expect-commit <full-reviewed-sha>
+   ```
+
+   This verifies deployment identity, public pages, signed-out data boundaries, and both Google starts.
+   It never follows the Google redirect or signs in. It is not a substitute for testing an allowed
+   staff login, the owner dashboard, a dedicated Chrome restart, or the server's backup and recovery.
+
+
 ### Roll back
 
 This is the restore in `SERVER-DAY.md` section 11, spelled out. It brings back the backup from step 2, so **everything recorded after it is undone. Access removed after that

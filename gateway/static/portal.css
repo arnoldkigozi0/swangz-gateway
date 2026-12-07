@@ -646,3 +646,26 @@ dialog .d-actions { display: flex; justify-content: flex-end; gap: var(--s3); pa
 .device-actions { display: flex; gap: var(--s3, 12px); justify-content: flex-end; }
 .device-warn { color: var(--coral, #ff6b6b) !important; }
 .device-note { font-size: var(--t-sm, .875rem); }
+
+
+/* Staff workstation setup: native downloads, separate from the browser's installable web app. */
+.desktop-setup-shell { padding-block: var(--s5) var(--s4); }
+.desktop-setup { display: grid; gap: var(--s3); padding: var(--s5); margin-bottom: var(--s5);
+  background: linear-gradient(130deg, var(--accent-soft), transparent 58%), var(--ink-1);
+  border: 1px solid var(--accent-dim); border-radius: var(--r-xl); }
+.desktop-setup-shell .desktop-setup { margin: 0; }
+.desktop-setup h2 { margin: 0; font-size: var(--t-h2); color: var(--tx-1); line-height: 1.2; }
+.desktop-setup-lede { margin: 0; color: var(--tx-2); max-width: 70ch; }
+.desktop-setup-downloads { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s2); }
+.desktop-setup .desktop-download { justify-content: flex-start; text-align: left; min-height: 52px; white-space: normal; max-width: 100%; }
+.desktop-download span, .desktop-download small { display: block; }
+.desktop-download small { margin-top: 2px; font-weight: 500; }
+.desktop-setup-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--s3); border-top: 1px solid var(--line); padding-top: var(--s3); }
+.desktop-setup-foot p { margin: 0; flex: 1 1 44ch; font-size: var(--t-small); color: var(--tx-2); }
+.desktop-setup-foot p a { color: var(--accent-tx); text-decoration: underline; }
+@media (max-width: 560px) {
+  .desktop-setup { padding: var(--s4); }
+  .desktop-setup-downloads { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .desktop-setup-foot button { width: 100%; }
+}

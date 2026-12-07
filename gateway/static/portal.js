@@ -679,6 +679,41 @@
       el("footer", null, el("button", { class: "btn btn--quiet", onclick: close }, "Close"), tileActions(t).map((b) => { b.classList.remove("btn--small"); return b; })));
   }
 
+  // Each card links to an exact staff pilot asset, not GitHub's moving latest-release URL.
+  // Keep these two file names and their checksum manifest together when publishing a newer pilot.
+  const DESKTOP_PILOT = "https://github.com/arnoldkigozi0/swangz-gateway/releases/download/rc-unsigned-20261129-00f00f8/";
+  const DESKTOP_SETUP_KEY = "swangz-desktop-setup-dismissed-v1";
+  let desktopSetupDismissed = false;
+  function showDesktopStep() {
+    if (!S.me?.active || desktopSetupDismissed) return false;
+    // A desktop installation belongs to the computer, not an account. Remember only a boolean in this browser.
+    try { return localStorage.getItem(DESKTOP_SETUP_KEY) !== "1"; }
+    catch (e) { return true; }
+  }
+  function desktopDownloads(firstStep = false) {
+    function download(label, detail, file, solid = false) {
+      return el("a", { class: "btn desktop-download" + (solid ? " btn--solid" : ""), href: DESKTOP_PILOT + file,
+        referrerpolicy: "no-referrer" }, icon("download"), el("span", null, el("strong", null, label),
+          el("small", null, detail)));
+    }
+    return el("section", { class: "desktop-setup", "aria-labelledby": "desktop-setup-title" },
+      el("div", { class: "eyebrow" }, firstStep ? "Step 1 · Desktop setup" : "Workstation"),
+      el("h2", { id: "desktop-setup-title" }, "Get the Swangz desktop app"),
+      el("p", { class: "desktop-setup-lede" }, "Choose the installer for your computer. After installing, open Swangz and follow the prompts to connect it to your work account."),
+      el("div", { class: "desktop-setup-downloads" },
+        download("Download for Windows", "Staff installer · .exe · 0.1.240", "Swangz-Setup-0.1.240-UNSIGNED.exe", true),
+        download("Download for Mac", "Apple Silicon only · .dmg · 0.1.285", "Swangz-0.1.285-RC-UNSIGNED-macos-arm64.dmg")),
+      el("div", { class: "desktop-setup-foot" },
+        el("p", null, el("strong", null, "Unsigned pilot builds. "), "Use an approved test device. If your operating system blocks the installer, continue in the web app rather than bypassing device security. ",
+          el("a", { href: DESKTOP_PILOT + "SHA256SUMS", referrerpolicy: "no-referrer" }, "SHA-256 checksums")),
+        firstStep ? el("button", { type: "button", class: "btn", onclick: () => {
+          desktopSetupDismissed = true;
+          try { localStorage.setItem(DESKTOP_SETUP_KEY, "1"); } catch (e) { /* continue without browser storage */ }
+          pageHome();
+          document.querySelector(".home-hero h1")?.focus({ preventScroll: true });
+        } }, "Continue in web app") : null));
+  }
+
   // ------------------------------------------------------------------ Home
 
   /* Home: a personal launchpad. The hero says where you stand and holds the one thing to do next — usually going
@@ -738,7 +773,7 @@
       : me.suspended ? SUI.status("suspended", "Access paused", { plain: true }) : SUI.status("waiting", "Paused for everyone", { plain: true });
     const hero = el("section", { class: "hero art home-hero" + (me.active ? "" : " blocked") }, el("div", { class: "shell" },
       el("div", { class: "eyebrow" }, `${greeting()}, ${firstName(me.name)}`),
-      el("h1", null, headline),
+      el("h1", { tabindex: "-1" }, headline),
       el("p", { class: "hero-meta" }, standing, me.active && enabled.length ? [el("span", { class: "sep", "aria-hidden": "true" }),
         el("span", null, el("b", null, String(enabled.length)), enabled.length === 1 ? " tool ready" : " tools ready")] : null),
       text ? el("p", { class: "home-lede" }, text) : null,
@@ -785,7 +820,7 @@
       el("a", { href: "#/privacy" }, icon("shield"), el("span", null, el("strong", null, "How Swangz AI Hub works"), el("span", null, "What's recorded, and what isn't")), icon("chevronRight")));
     const aside = el("aside", { class: "home-aside", "aria-label": "Updates and more" }, updatesBox, allowance);
     const reminder = me.weekly_outstanding ? el("div", { class: "shell" }, el("aside", { class: "hub-reminder", "aria-label": "Weekly reporting reminder" }, el("div", null, el("strong", null, `${SUI.plural(me.weekly_outstanding, "weekly tool report")} ${me.weekly_outstanding === 1 ? "needs" : "need"} completion`), el("p", { class: "muted small" }, "Complete each report before reopening that tool.")), el("a", { class: "btn btn--small", href: "#/weekly" }, me.weekly_outstanding === 1 ? "Complete report" : "Complete reports"))) : null;
-    frame("Home", [hero, reminder, el("section", { class: "section home-body" }, el("div", { class: "shell home-grid" + (me.suspended ? " solo" : "") }, me.suspended ? null : toolsBox, aside))]);
+    frame("Home", [showDesktopStep() ? el("div", { class: "shell desktop-setup-shell" }, desktopDownloads(true)) : null, hero, reminder, el("section", { class: "section home-body" }, el("div", { class: "shell home-grid" + (me.suspended ? " solo" : "") }, me.suspended ? null : toolsBox, aside))]);
   }
 
   /* One of your tools, compact: who it is, where it stands, and its one action. Select it for the details. */
@@ -1142,7 +1177,7 @@
     ], "Devices", active.length ? "connected" : "connect");
     frame("Devices", el("section", { class: "section first" }, el("div", { class: "shell" },
       sectionHead("My devices", "Devices", "Each laptop or coding tool has its own key, so you can disconnect one without stopping the others. Your admin sees the same list."),
-      views.node)));
+      me.active ? desktopDownloads() : null, views.node)));
   }
 
   /* Connect a tool: name the device, get its own key, follow the steps. The key is shown once. */
